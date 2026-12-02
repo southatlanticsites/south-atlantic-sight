@@ -3,7 +3,7 @@
 //   { action: "invite", email, full_name, company, team_id }  -> emails an invitation (or a
 //        password-reset link if they already have an account) and adds them to the team
 //   { action: "resend", email }                                -> sends a fresh set-password link
-// Supabase provides SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY automatically.
+// Supabase provides SUPABASE_URL and the project's secret key(s) automatically.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MAP_URL = "https://southatlanticsites.github.io/south-atlantic-sight/culvers/";
@@ -20,15 +20,17 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return reply(405, { error: "POST only" });
 
   const url = Deno.env.get("SUPABASE_URL")!;
-  const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  // newer projects: SUPABASE_SECRET_KEYS is a JSON dictionary; older ones: SUPABASE_SERVICE_ROLE_KEY
+  let service = "";
+  try { service = Object.values(JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}"))[0] as string ?? ""; } catch { /* use legacy */ }
+  if (!service) service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
 
-  // who is calling?
-  const caller = createClient(url, anon, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
-  const { data: me } = await caller.auth.getUser();
+  // who is calling? (the browser sends the signed-in user's access token)
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data: me } = token ? await admin.auth.getUser(token) : { data: null };
   if (!me?.user) return reply(401, { error: "Please sign in again." });
 
-  const admin = createClient(url, service, { auth: { persistSession: false } });
   const { data: prof } = await admin.from("profiles").select("is_admin").eq("id", me.user.id).single();
   if (!prof?.is_admin) return reply(403, { error: "Only South Atlantic Sites admins can invite people." });
 

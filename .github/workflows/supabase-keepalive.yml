@@ -24,7 +24,7 @@ jobs:
           if [[ "$URL" == *YOUR-PROJECT* ]]; then echo "Supabase not connected yet; nothing to do."; exit 0; fi
           for i in 1 2 3; do
             CODE=$(curl -s -o /tmp/out -w '%{http_code}' -X POST "$URL/rest/v1/rpc/keepalive" \
-              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}')
+              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}')
             echo "Attempt $i: HTTP $CODE $(cat /tmp/out)"
             [ "$CODE" = "200" ] && exit 0
             sleep 20
