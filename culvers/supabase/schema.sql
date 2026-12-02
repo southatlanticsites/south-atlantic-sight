@@ -283,6 +283,13 @@ drop trigger if exists notes_notify on public.notes;
 create trigger notes_notify after insert on public.notes
   for each row execute function public.notify_new_note();
 
+-- ---------------------------------------------------------------- table access
+-- Granted explicitly (new Supabase projects may not expose tables automatically).
+-- Row-level security below still decides which rows each person can touch.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.profiles, public.teams, public.team_members, public.pings, public.notes to authenticated;
+grant execute on function public.is_admin(), public.my_team_ids(), public.can_see_team(uuid) to authenticated;
+
 -- ---------------------------------------------------------------- row-level security
 alter table public.profiles     enable row level security;
 alter table public.teams        enable row level security;
