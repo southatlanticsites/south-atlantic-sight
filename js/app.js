@@ -585,13 +585,20 @@
     const sv = 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat.toFixed(6) + ',' + lng.toFixed(6);
     pane.innerHTML = '<div class="spot-head"><h2 id="spot-title">This spot</h2><p>' + lat.toFixed(5) + ', ' + lng.toFixed(5) +
       ' &nbsp;<a href="' + gm + '" target="_blank" rel="noopener">Google Maps</a> &nbsp;<a href="' + sv + '" target="_blank" rel="noopener">Street View</a></p></div>' +
+      (window.SIGHT_HOOKS ? '<div id="spot-collab"></div>' : '') +
       '<div id="spot-secs"></div><div id="spot-rings" class="sec"><h3>People within 1, 3 and 5 miles</h3><p class="loading">Adding up the area…</p></div>';
     const secs = $('#spot-secs');
     const addSec = (title, html) => { if (seq !== state.clickSeq) return; const d = document.createElement('div'); d.className = 'sec'; d.innerHTML = '<h3>' + esc(title) + '</h3>' + html; secs.appendChild(d); };
     (extra || []).forEach(x => addSec(x.title, x.html));
-    geocoder.geocode({ location: latLng }).then(r => {
-      if (seq === state.clickSeq && r.results && r.results[0]) $('#spot-title').textContent = r.results[0].formatted_address.replace(/, USA$/, '');
-    }).catch(() => {});
+    const address = geocoder.geocode({ location: latLng }).then(r => {
+      const a = r.results && r.results[0] ? r.results[0].formatted_address.replace(/, USA$/, '') : '';
+      if (seq === state.clickSeq && a) $('#spot-title').textContent = a;
+      return a;
+    }).catch(() => '');
+    // Add-on pages (e.g. the Culver's team map) can put their own box at the top of "This spot".
+    (window.SIGHT_HOOKS || []).forEach(fn => {
+      try { fn({ lat: lat, lng: lng, el: $('#spot-collab'), address: address, current: () => seq === state.clickSeq }); } catch (e) { console.error(e); }
+    });
 
     const tasks = [];
     let sawParcelLayer = false;
@@ -1455,7 +1462,8 @@
     $('#t-print').addEventListener('click', () => window.print());
     $('#t-home').addEventListener('click', () => { map.moveCamera({ center: { lat: CFG.home.lat, lng: CFG.home.lng }, zoom: CFG.home.zoom }); });
     if (window.matchMedia('(max-width:760px)').matches) { /* phone: start with the map tall */ }
-    window.SIGHT = { map: map, on: on, setLayer: setLayer, handleClick: handleClick, H: H };
+    window.SIGHT = { map: map, on: on, setLayer: setLayer, handleClick: handleClick, H: H, HtmlMarker: HtmlMarker, showTab: showTab, arc: arc, esc: esc };
+    document.dispatchEvent(new Event('sight:ready'));
   };
 
   window.gm_authFailure = function () {

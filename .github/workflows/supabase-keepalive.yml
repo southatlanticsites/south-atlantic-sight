@@ -1,0 +1,33 @@
+name: Keep the Culver's map database awake
+
+# Supabase pauses free projects after a week without activity, which would lock clients out of
+# the Culver's map. This makes one tiny database call every few days. It uses the public
+# address and key already in culvers/config.js, so no secrets are needed.
+on:
+  schedule:
+    - cron: "23 14 */3 * *"   # every third day, about 9-10 am Eastern
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: culvers/config.js, sparse-checkout-cone-mode: false }
+      - name: Call keepalive()
+        run: |
+          URL=$(grep -oP "supabaseUrl:\s*'\K[^']+" culvers/config.js)
+          KEY=$(grep -oP "supabaseAnonKey:\s*'\K[^']+" culvers/config.js)
+          if [[ "$URL" == *YOUR-PROJECT* ]]; then echo "Supabase not connected yet; nothing to do."; exit 0; fi
+          for i in 1 2 3; do
+            CODE=$(curl -s -o /tmp/out -w '%{http_code}' -X POST "$URL/rest/v1/rpc/keepalive" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}')
+            echo "Attempt $i: HTTP $CODE $(cat /tmp/out)"
+            [ "$CODE" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "::error::The Culver's map database did not answer. It may be paused: open the Supabase dashboard and click Resume."
+          exit 1

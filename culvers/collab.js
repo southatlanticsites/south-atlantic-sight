@@ -1,0 +1,409 @@
+/* Culver's team map: sign-in, pings, shared notes, live updates and the admin tab.
+   Data lives in Supabase; the database's row-level security decides who sees what. */
+(function () {
+  'use strict';
+  const CC = window.CULVERS_CONFIG;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MAP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
+  const STATUS = { new: 'New', reviewing: 'Under review', pursuing: 'Pursuing', passed: 'Passed' };
+  const fmtDate = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const fmtWhen = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  // remember what the link asked for before anything rewrites the address bar
+  const startHash = location.hash;
+  const hashParams = new URLSearchParams(startHash.replace(/^#/, ''));
+  const linkType = hashParams.get('type');                       // invite | recovery | magiclink | signup
+  const linkError = hashParams.get('error_description');
+  const openPingId = hashParams.get('p');
+
+  const S = { sb: null, user: null, me: null, teams: [], members: [], profiles: [], pings: new Map(), notes: new Map(),
+    markers: new Map(), spot: null, filterTeam: '', filterStatus: '', started: false };
+
+  function gateMsg(t, bad) { const m = $('#gate-msg'); m.textContent = t || ''; m.className = bad ? 'bad' : ''; }
+  function showForm(id) { ['#f-login', '#f-setpw'].forEach(f => { $(f).hidden = f !== id; }); }
+
+  // ------------------------------------------------------------------ sign-in
+  async function boot() {
+    if (!window.supabase || /YOUR-PROJECT/.test(CC.supabaseUrl)) {
+      showForm('#f-login');
+      gateMsg('The sign-in service is not connected yet. South Atlantic Sites is finishing setup.', true);
+      $('#f-login button[type=submit]').disabled = true;
+      return;
+    }
+    S.sb = window.supabase.createClient(CC.supabaseUrl, CC.supabaseAnonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' }
+    });
+    if (linkError) gateMsg(linkError.replace(/\+/g, ' ') + '. Ask South Atlantic Sites for a new link, or use "Forgot your password?".', true);
+
+    const { data } = await S.sb.auth.getSession();
+    S.user = data.session && data.session.user;
+    if (S.user && (linkType === 'invite' || linkType === 'recovery')) {
+      setPwForm(linkType);
+    } else if (S.user) {
+      start();
+    } else {
+      showForm('#f-login');
+    }
+    S.sb.auth.onAuthStateChange((ev, session) => {
+      if (ev === 'PASSWORD_RECOVERY') { S.user = session.user; setPwForm('recovery'); }
+      if (ev === 'SIGNED_OUT') location.replace(MAP_URL);
+    });
+  }
+
+  function setPwForm(kind) {
+    showForm('#f-setpw');
+    $('#setpw-intro').textContent = kind === 'recovery' ? 'Choose a new password.' : 'Welcome! Set your name and a password to finish setting up your account.';
+    $('#sp-name').value = (S.user.user_metadata && S.user.user_metadata.full_name) || '';
+  }
+
+  $('#f-login').addEventListener('submit', async e => {
+    e.preventDefault();
+    gateMsg('Signing in…');
+    const { data, error } = await S.sb.auth.signInWithPassword({ email: $('#li-email').value.trim(), password: $('#li-pass').value });
+    if (error) { gateMsg(error.message === 'Invalid login credentials' ? 'That email and password don\'t match. Try again or reset your password.' : error.message, true); return; }
+    S.user = data.user; gateMsg(''); start();
+  });
+
+  $('#li-forgot').addEventListener('click', async () => {
+    const email = $('#li-email').value.trim();
+    if (!email) { gateMsg('Type your email above first, then click "Forgot your password?".', true); $('#li-email').focus(); return; }
+    const { error } = await S.sb.auth.resetPasswordForEmail(email, { redirectTo: MAP_URL });
+    gateMsg(error ? error.message : 'If that email has an account, a link to set a new password is on its way.', !!error);
+  });
+
+  $('#f-setpw').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('#sp-name').value.trim(), p1 = $('#sp-pass').value, p2 = $('#sp-pass2').value;
+    if (p1 !== p2) { gateMsg('The two passwords don\'t match.', true); return; }
+    gateMsg('Saving…');
+    const { error } = await S.sb.auth.updateUser({ password: p1, data: { full_name: name } });
+    if (error) { gateMsg(error.message, true); return; }
+    await S.sb.from('profiles').update({ full_name: name }).eq('id', S.user.id);
+    history.replaceState(null, '', MAP_URL);
+    gateMsg(''); start();
+  });
+
+  // ------------------------------------------------------------------ after sign-in
+  async function start() {
+    if (S.started) return;
+    S.started = true;
+    const [prof, teams, members] = await Promise.all([
+      S.sb.from('profiles').select('*').eq('id', S.user.id).single(),
+      S.sb.from('teams').select('*').order('name'),
+      S.sb.from('team_members').select('*')
+    ]);
+    S.me = prof.data || { id: S.user.id, email: S.user.email, full_name: '', is_admin: false };
+    S.teams = teams.data || [];
+    S.members = members.data || [];
+    if (S.me.is_admin) {
+      const p = await S.sb.from('profiles').select('*').order('full_name');
+      S.profiles = p.data || [];
+    } else {
+      const p = await S.sb.from('profiles').select('id, email, full_name, company');
+      S.profiles = p.data || [];
+    }
+
+    document.body.classList.remove('gated');
+    $('#gate').remove();
+    $('#me-name').textContent = S.me.full_name || S.me.email;
+    $('#me-team').textContent = S.me.is_admin ? 'South Atlantic Sites (admin)' : myTeams().map(t => t.name).join(', ');
+    $('#me-out').addEventListener('click', () => S.sb.auth.signOut());
+    if (S.me.is_admin) $('#tab-admin-btn').hidden = false;
+
+    // let the main map call us when someone clicks a spot, then load it
+    window.SIGHT_HOOKS = [onSpot];
+    document.addEventListener('sight:ready', mapReady);
+    if (openPingId) history.replaceState(null, '', MAP_URL + startHash.replace(/&?p=[^&]*/, ''));
+    const s = document.createElement('script');
+    s.src = 'js/app.js?v=19';
+    document.body.appendChild(s);
+  }
+
+  const myTeams = () => S.me.is_admin ? S.teams : S.teams.filter(t => S.members.some(m => m.team_id === t.id && m.user_id === S.me.id));
+  const teamName = id => (S.teams.find(t => t.id === id) || {}).name || '';
+  const notesFor = id => Array.from(S.notes.values()).filter(n => n.ping_id === id).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
+
+  async function mapReady() {
+    const [p, n] = await Promise.all([
+      S.sb.from('pings').select('*').order('updated_at', { ascending: false }),
+      S.sb.from('notes').select('*')
+    ]);
+    (p.data || []).forEach(x => S.pings.set(x.id, x));
+    (n.data || []).forEach(x => S.notes.set(x.id, x));
+    S.pings.forEach(drawMarker);
+    renderList();
+    if (S.me.is_admin) renderAdmin();
+    if (!myTeams().length && !S.me.is_admin) {
+      $('#tab-pings').innerHTML = '<p class="empty">Your account isn\'t on a team yet, so pinging is off. South Atlantic Sites will add you shortly; the map works in the meantime.</p>';
+    }
+    subscribe();
+    if (openPingId && S.pings.has(openPingId)) openPing(openPingId, false);
+  }
+
+  // ------------------------------------------------------------------ live updates
+  function subscribe() {
+    S.sb.channel('culvers-map')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pings' }, ev => {
+        if (ev.eventType === 'DELETE') { S.pings.delete(ev.old.id); dropMarker(ev.old.id); }
+        else { S.pings.set(ev.new.id, ev.new); drawMarker(ev.new); }
+        renderList(); refreshSpot();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, ev => {
+        if (ev.eventType === 'DELETE') S.notes.delete(ev.old.id); else S.notes.set(ev.new.id, ev.new);
+        renderList(); refreshSpot();
+      })
+      .subscribe();
+  }
+
+  // ------------------------------------------------------------------ markers
+  function drawMarker(p) {
+    dropMarker(p.id);
+    const M = window.SIGHT.HtmlMarker;
+    const m = new M({ lat: p.lat, lng: p.lng }, 'mk-ping st-' + p.status, '', () => openPing(p.id, false),
+      (p.label || 'Pinged site') + ' (' + STATUS[p.status] + ')');
+    S.markers.set(p.id, m);
+  }
+  function dropMarker(id) { const m = S.markers.get(id); if (m) { m.setMap(null); S.markers.delete(id); } }
+
+  function openPing(id, keepZoom) {
+    const p = S.pings.get(id);
+    if (!p) return;
+    const map = window.SIGHT.map, ll = new google.maps.LatLng(p.lat, p.lng);
+    if (!keepZoom) map.moveCamera({ center: ll, zoom: Math.max(map.getZoom(), 17) });
+    window.SIGHT.handleClick(ll);
+  }
+
+  // ------------------------------------------------------------------ "This spot" box
+  function nearestPing(lat, lng) {
+    let best = null, bestD = CC.pingRadius;
+    S.pings.forEach(p => {
+      const d = google.maps.geometry.spherical.computeDistanceBetween(new google.maps.LatLng(lat, lng), new google.maps.LatLng(p.lat, p.lng));
+      if (d <= bestD) { best = p; bestD = d; }
+    });
+    return best;
+  }
+
+  function onSpot(ctx) {
+    S.spot = ctx;
+    renderSpot();
+  }
+  function refreshSpot() {
+    if (!S.spot || !S.spot.current() || !document.body.contains(S.spot.el)) return;
+    // don't wipe a note someone is typing
+    const typing = S.spot.el.querySelector('textarea');
+    if (typing && typing.value.trim() && document.activeElement === typing) return;
+    renderSpot();
+  }
+
+  function renderSpot() {
+    const { el, lat, lng, address } = S.spot;
+    if (!el) return;
+    const p = nearestPing(lat, lng);
+    if (p) { renderPingCard(el, p); return; }
+    const teams = myTeams();
+    if (!teams.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="ping-box new">' +
+      '<h3>Interested in this site?</h3>' +
+      '<p class="fineprint">Pinging puts it on your team\'s map and lets South Atlantic Sites know right away.</p>' +
+      (teams.length > 1 ? '<label class="fld">Team<select id="pg-team">' + teams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select></label>' : '') +
+      '<label class="fld">First note (optional)<textarea id="pg-note" rows="3" maxlength="5000" placeholder="What do you like about it? Anything to check?"></textarea></label>' +
+      '<button type="button" class="gold" id="pg-go">Ping this site</button><span class="pg-msg" role="status"></span></div>';
+    el.querySelector('#pg-go').addEventListener('click', () => createPing(el, lat, lng, teams, address));
+  }
+
+  async function parcelAt(lat, lng) {
+    const def = (window.SIGHT_LAYERS || []).find(l => l.id === 'parcels');
+    if (!def) return {};
+    const q = window.SIGHT.arc(def.url + '/1/query', { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326,
+      spatialRel: 'esriSpatialRelIntersects', outFields: 'parno,nparno,ownname,gisacres,cntyname,siteadd,scity', returnGeometry: false, resultRecordCount: 1 })
+      .then(d => (d.features && d.features[0] && d.features[0].attributes) || {}).catch(() => ({}));
+    return Promise.race([q, new Promise(r => setTimeout(() => r({}), 8000))]);   // the state server sometimes stalls
+  }
+
+  async function createPing(el, lat, lng, teams, address) {
+    const btn = el.querySelector('#pg-go'), msg = el.querySelector('.pg-msg');
+    btn.disabled = true; msg.textContent = 'Pinging…';
+    const team_id = teams.length > 1 ? el.querySelector('#pg-team').value : teams[0].id;
+    const note = el.querySelector('#pg-note').value.trim();
+    const [addr, a] = await Promise.all([address, parcelAt(lat, lng)]);
+    const site = [a.siteadd, a.scity].filter(Boolean).join(', ');
+    const row = { team_id: team_id, lat: lat, lng: lng, label: addr || site || '', parcel_pin: a.parno || a.nparno || '',
+      parcel_owner: a.ownname || '', parcel_acres: a.gisacres ? Math.round(a.gisacres * 100) / 100 : null, county: a.cntyname || '' };
+    const { data, error } = await S.sb.from('pings').insert(row).select().single();
+    if (error) { btn.disabled = false; msg.textContent = 'Could not ping: ' + error.message; return; }
+    S.pings.set(data.id, data); drawMarker(data);
+    if (note) {
+      const r = await S.sb.from('notes').insert({ ping_id: data.id, body: note }).select().single();
+      if (r.data) S.notes.set(r.data.id, r.data);
+    }
+    renderList();
+    if (S.spot && S.spot.el === el) renderPingCard(el, data, S.me.is_admin ? 'Pinged.' : 'Pinged. South Atlantic Sites has been notified.');
+  }
+
+  function renderPingCard(el, p, flash) {
+    const notes = notesFor(p.id);
+    const canDelete = S.me.is_admin || p.created_by === S.me.id;
+    const facts = [p.parcel_pin && 'Parcel ' + esc(p.parcel_pin), p.parcel_acres && esc(p.parcel_acres) + ' ac', p.parcel_owner && esc(p.parcel_owner)].filter(Boolean).join(' · ');
+    el.innerHTML = '<div class="ping-box">' +
+      '<div class="ping-head"><span class="dot st-' + p.status + '"></span><h3>Pinged site</h3>' +
+      '<select class="pg-status" aria-label="Status">' + Object.keys(STATUS).map(k => '<option value="' + k + '"' + (k === p.status ? ' selected' : '') + '>' + STATUS[k] + '</option>').join('') + '</select></div>' +
+      '<p class="ping-by">Pinged by <b>' + esc(p.created_by_name || 'someone') + '</b> on ' + fmtDate(p.created_at) +
+      (S.me.is_admin || myTeams().length > 1 ? ' · ' + esc(teamName(p.team_id)) : '') + '</p>' +
+      (facts ? '<p class="fineprint">' + facts + '</p>' : '') +
+      (flash ? '<p class="flash">' + esc(flash) + '</p>' : '') +
+      '<h4>Notes (' + notes.length + ')</h4><ol class="notes">' +
+      (notes.length ? notes.map(noteHtml).join('') : '<li class="none">No notes yet.</li>') + '</ol>' +
+      '<label class="fld"><span class="sr">Add a note</span><textarea class="pg-new" rows="3" maxlength="5000" placeholder="Add a note for your team…"></textarea></label>' +
+      '<button type="button" class="gold pg-add">Save note</button>' +
+      (canDelete ? '<button type="button" class="linkish pg-del">Remove ping</button>' : '') +
+      '<span class="pg-msg" role="status"></span></div>';
+
+    el.querySelector('.pg-status').addEventListener('change', async e => {
+      const { data, error } = await S.sb.from('pings').update({ status: e.target.value }).eq('id', p.id).select().single();
+      if (error) { el.querySelector('.pg-msg').textContent = error.message; return; }
+      S.pings.set(data.id, data); drawMarker(data); renderList();
+      const dot = el.querySelector('.ping-head .dot'); if (dot) dot.className = 'dot st-' + data.status;
+    });
+    el.querySelector('.pg-add').addEventListener('click', async () => {
+      const ta = el.querySelector('.pg-new'), body = ta.value.trim();
+      if (!body) { ta.focus(); return; }
+      const { data, error } = await S.sb.from('notes').insert({ ping_id: p.id, body: body }).select().single();
+      if (error) { el.querySelector('.pg-msg').textContent = 'Not saved: ' + error.message; return; }
+      S.notes.set(data.id, data); renderList(); renderPingCard(el, S.pings.get(p.id) || p);
+    });
+    const del = el.querySelector('.pg-del');
+    if (del) del.addEventListener('click', async () => {
+      if (!confirm('Remove this ping and all of its notes for everyone on the team?')) return;
+      const { error } = await S.sb.from('pings').delete().eq('id', p.id);
+      if (error) { el.querySelector('.pg-msg').textContent = error.message; return; }
+      S.pings.delete(p.id); dropMarker(p.id); renderList(); renderSpot();
+    });
+    el.querySelectorAll('.n-edit').forEach(b => b.addEventListener('click', () => editNote(el, p, b.dataset.id)));
+    el.querySelectorAll('.n-del').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Delete this note?')) return;
+      const { error } = await S.sb.from('notes').delete().eq('id', b.dataset.id);
+      if (!error) { S.notes.delete(b.dataset.id); renderList(); renderPingCard(el, p); }
+    }));
+  }
+
+  function noteHtml(n) {
+    const mine = n.author_id === S.me.id || S.me.is_admin;
+    return '<li data-id="' + n.id + '"><div class="n-meta"><b>' + esc(n.author_name || 'Unknown') + '</b><time datetime="' + n.created_at + '">' + fmtWhen(n.created_at) + '</time>' +
+      (n.edited_at ? '<em>edited</em>' : '') + '</div><div class="n-body">' + esc(n.body) + '</div>' +
+      (mine ? '<div class="n-act"><button type="button" class="linkish n-edit" data-id="' + n.id + '">Edit</button><button type="button" class="linkish n-del" data-id="' + n.id + '">Delete</button></div>' : '') + '</li>';
+  }
+
+  function editNote(el, p, id) {
+    const n = S.notes.get(id), li = el.querySelector('li[data-id="' + id + '"]');
+    li.querySelector('.n-body').innerHTML = '<textarea rows="3" maxlength="5000">' + esc(n.body) + '</textarea>';
+    li.querySelector('.n-act').innerHTML = '<button type="button" class="linkish n-save">Save</button><button type="button" class="linkish n-cancel">Cancel</button>';
+    li.querySelector('textarea').focus();
+    li.querySelector('.n-cancel').addEventListener('click', () => renderPingCard(el, p));
+    li.querySelector('.n-save').addEventListener('click', async () => {
+      const body = li.querySelector('textarea').value.trim();
+      if (!body) return;
+      const { data, error } = await S.sb.from('notes').update({ body: body }).eq('id', id).select().single();
+      if (!error) S.notes.set(id, data);
+      renderPingCard(el, p);
+    });
+  }
+
+  // ------------------------------------------------------------------ Pings tab
+  function renderList() {
+    const pane = $('#tab-pings');
+    if (!myTeams().length && !S.me.is_admin) return;
+    const teams = myTeams();
+    const rows = Array.from(S.pings.values())
+      .filter(p => (!S.filterTeam || p.team_id === S.filterTeam) && (!S.filterStatus || p.status === S.filterStatus))
+      .map(p => { const ns = notesFor(p.id); return { p: p, ns: ns, last: ns.length ? ns[ns.length - 1].created_at : p.created_at }; })
+      .sort((a, b) => (a.last > b.last ? -1 : 1));
+    pane.innerHTML = '<div class="pl-head"><p class="fineprint">Click any spot on the map to ping it. Everyone on your team sees the pings and notes, and South Atlantic Sites is emailed when a site is pinged.</p>' +
+      '<div class="pl-filters">' +
+      (teams.length > 1 ? '<select id="pl-team" aria-label="Team"><option value="">All teams</option>' + teams.map(t => '<option value="' + t.id + '"' + (t.id === S.filterTeam ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
+      '<select id="pl-status" aria-label="Status"><option value="">Any status</option>' + Object.keys(STATUS).map(k => '<option value="' + k + '"' + (k === S.filterStatus ? ' selected' : '') + '>' + STATUS[k] + '</option>').join('') + '</select>' +
+      '</div></div>' +
+      (rows.length ? '<ul class="plist">' + rows.map(r => '<li><button type="button" data-id="' + r.p.id + '"><span class="dot st-' + r.p.status + '"></span>' +
+        '<span class="pl-main"><b>' + esc(r.p.label || 'Unnamed spot') + '</b><small>' + STATUS[r.p.status] + ' · pinged by ' + esc(r.p.created_by_name || 'someone') + ', ' + fmtDate(r.p.created_at) +
+        (teams.length > 1 ? ' · ' + esc(teamName(r.p.team_id)) : '') + '</small>' +
+        (r.ns.length ? '<small class="pl-last">' + r.ns.length + (r.ns.length === 1 ? ' note' : ' notes') + '. Latest: ' + esc(r.ns[r.ns.length - 1].author_name) + ', ' + fmtDate(r.last) + '</small>' : '<small class="pl-last">No notes yet</small>') +
+        '</span></button></li>').join('') + '</ul>'
+        : '<p class="empty">' + (S.pings.size ? 'No pings match these filters.' : 'No pings yet. Click a site on the map and press "Ping this site".') + '</p>');
+    pane.querySelectorAll('.plist button').forEach(b => b.addEventListener('click', () => openPing(b.dataset.id, false)));
+    const ft = pane.querySelector('#pl-team'), fs = pane.querySelector('#pl-status');
+    if (ft) ft.addEventListener('change', e => { S.filterTeam = e.target.value; renderList(); });
+    fs.addEventListener('change', e => { S.filterStatus = e.target.value; renderList(); });
+  }
+
+  // ------------------------------------------------------------------ Admin tab (South Atlantic Sites only)
+  async function reloadPeople() {
+    const [t, m, p] = await Promise.all([S.sb.from('teams').select('*').order('name'), S.sb.from('team_members').select('*'), S.sb.from('profiles').select('*').order('full_name')]);
+    S.teams = t.data || []; S.members = m.data || []; S.profiles = p.data || [];
+    renderAdmin(); renderList();
+  }
+
+  function renderAdmin() {
+    const pane = $('#tab-admin');
+    const person = id => S.profiles.find(p => p.id === id) || { full_name: '?', email: '' };
+    const teamOpts = S.teams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+    pane.innerHTML =
+      '<div class="sec"><h3>Invite a client</h3>' +
+      '<form id="ad-invite" class="adform">' +
+      '<input name="full_name" placeholder="Full name" required maxlength="80">' +
+      '<input name="email" type="email" placeholder="Email" required>' +
+      '<input name="company" placeholder="Company (optional)" maxlength="80">' +
+      '<select name="team_id" required><option value="">Team…</option>' + teamOpts + '</select>' +
+      '<button class="gold" type="submit">Send invitation</button><span class="pg-msg" role="status"></span></form>' +
+      '<p class="fineprint">They get an email from South Atlantic Sites with a link to set their password. If they already have an account, they are just added to the team.</p></div>' +
+      '<div class="sec"><h3>New team (one per franchise group)</h3><form id="ad-team" class="adform row">' +
+      '<input name="name" placeholder="e.g. Apex Ops (Eric Roeske)" required maxlength="80"><button class="gold" type="submit">Add team</button></form></div>' +
+      S.teams.map(t => {
+        const ms = S.members.filter(m => m.team_id === t.id);
+        const n = Array.from(S.pings.values()).filter(p => p.team_id === t.id).length;
+        return '<div class="sec team"><h3>' + esc(t.name) + ' <small>' + n + (n === 1 ? ' ping' : ' pings') + '</small></h3>' +
+          (ms.length ? '<ul class="people">' + ms.map(m => { const p = person(m.user_id); return '<li><span><b>' + esc(p.full_name || '(name not set)') + '</b><small>' + esc(p.email) + (p.company ? ' · ' + esc(p.company) : '') + '</small></span>' +
+            '<span><button type="button" class="linkish ad-resend" data-email="' + esc(p.email) + '">Send login link</button>' +
+            '<button type="button" class="linkish ad-remove" data-team="' + t.id + '" data-user="' + m.user_id + '">Remove</button></span></li>'; }).join('') + '</ul>' : '<p class="fineprint">No one on this team yet.</p>') +
+          '<button type="button" class="linkish ad-delteam" data-team="' + t.id + '">Delete team</button></div>';
+      }).join('');
+
+    const inv = pane.querySelector('#ad-invite');
+    inv.addEventListener('submit', async e => {
+      e.preventDefault();
+      const msg = inv.querySelector('.pg-msg'), f = new FormData(inv);
+      msg.textContent = 'Sending…';
+      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'invite', full_name: f.get('full_name'), email: f.get('email'), company: f.get('company'), team_id: f.get('team_id') } });
+      if (error || !data || data.error) { msg.textContent = (data && data.error) || await fnError(error); return; }
+      msg.textContent = data.sent === 'invite' ? 'Invitation sent.' : 'They already had an account; added to ' + data.team + '.';
+      inv.reset(); reloadPeople();
+    });
+    pane.querySelector('#ad-team').addEventListener('submit', async e => {
+      e.preventDefault();
+      const name = new FormData(e.target).get('name').trim();
+      const { error } = await S.sb.from('teams').insert({ name: name });
+      if (error) alert(error.message); else reloadPeople();
+    });
+    pane.querySelectorAll('.ad-remove').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this person from the team? They will no longer see its pings and notes.')) return;
+      await S.sb.from('team_members').delete().eq('team_id', b.dataset.team).eq('user_id', b.dataset.user);
+      reloadPeople();
+    }));
+    pane.querySelectorAll('.ad-resend').forEach(b => b.addEventListener('click', async () => {
+      b.textContent = 'Sending…';
+      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'resend', email: b.dataset.email } });
+      b.textContent = error || (data && data.error) ? 'Failed' : 'Link sent';
+    }));
+    pane.querySelectorAll('.ad-delteam').forEach(b => b.addEventListener('click', async () => {
+      const n = Array.from(S.pings.values()).filter(p => p.team_id === b.dataset.team).length;
+      if (!confirm('Delete this team' + (n ? ' and its ' + n + ' pings with all their notes' : '') + '? This cannot be undone.')) return;
+      const { error } = await S.sb.from('teams').delete().eq('id', b.dataset.team);
+      if (error) alert(error.message); else { Array.from(S.pings.values()).filter(p => p.team_id === b.dataset.team).forEach(p => { S.pings.delete(p.id); dropMarker(p.id); }); reloadPeople(); }
+    }));
+  }
+
+  async function fnError(error) {
+    try { const j = await error.context.json(); return j.error || error.message; } catch (e) { return error ? error.message : 'Something went wrong.'; }
+  }
+
+  boot();
+})();
