@@ -117,6 +117,11 @@
 <script src="js/zoning-sources.js?v=19"></script>
 <script src="js/sewer-sources.js?v=19"></script>
 <script src="js/water-sources.js?v=19"></script>
+<script>
+// this team map leaves out the South Atlantic Sites listings layer
+window.SIGHT_LAYERS = window.SIGHT_LAYERS.filter(l => l.id !== 'listings');
+window.SIGHT_CONFIG.defaultLayers = window.SIGHT_CONFIG.defaultLayers.filter(id => id !== 'listings');
+</script>
 <script src="culvers/config.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- collab.js signs the visitor in, then loads js/app.js (the map) -->
