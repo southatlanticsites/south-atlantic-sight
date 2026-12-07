@@ -1,9 +1,11 @@
 // Downtown Raleigh parking map for Parkway Corporation. Static page on GitHub Pages.
-// Public data is in sites.json and zoning.json. Our notes are AES-GCM encrypted in
-// notes.enc.json and are only readable with the password (never stored in this repo).
+// Sign-in, the site list and the notes live in Supabase (same project and logins as the
+// Culver's map). Row-level security lets only the Parkway team and SAS admins read them.
+// Only public city zoning (zoning.json) is stored in this repo.
 (function () {
   'use strict';
-  var CFG = window.SIGHT_CONFIG || {};
+  var CFG = window.SIGHT_CONFIG || {}, CC = window.CULVERS_CONFIG || {};
+  var MAP_KEY = 'parkway-raleigh', MAP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var money = function (v) { return v ? '$' + (v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.round(v).toLocaleString()) : '—'; };
@@ -12,25 +14,27 @@
   var ZC = [['DX', '#b85fa3', 'Downtown mixed use'], ['CX', '#d96b6b', 'Commercial mixed use'], ['OX', '#5f86cf', 'Office mixed use'], ['IX', '#a8875a', 'Industrial mixed use'], ['NX', '#e3a13f', 'Neighborhood mixed use'], ['RX', '#d8c14a', 'Residential mixed use'], ['PD', '#4fa77c', 'Planned development'], ['OP', '#3fa9ad', 'Office park'], ['R-', '#e0d56f', 'Residential'], ['IH', '#8a7250', 'Heavy industrial']];
   var zcol = function (z) { z = z || ''; for (var i = 0; i < ZC.length; i++) if (z.indexOf(ZC[i][0]) === 0) return ZC[i][1]; return '#999999'; };
 
-  var S = [], byId = {}, NOTES = null, map, siteData, zoneData, ovlData, dtData, sel = null, tip, info;
+  var S = [], byId = {}, NOTES = {}, SB = null, ME = null, TEAM = null, map, siteData, zoneData, ovlData, dtData, sel = null, tip, info;
   var state = { q: '', kinds: { 'Surface lot': 1, 'Parking deck': 1, 'Noted site': 1 }, f: {}, sort: 'ac' };
 
   var isPrivate = function (s) { return !s.tags.some(function (t) { return /City of Raleigh|Public|Religious|Condo/.test(t); }); };
   var devFlag = function (s) { return s.tags.some(function (t) { return /Development|construction/.test(t); }); };
-  var notesFor = function (s) { return NOTES ? (NOTES[String(s.id)] || []) : []; };
+  var notesFor = function (s) { return NOTES[s.id] || []; };
+  var nn = function (s) { return notesFor(s).length; };
+  var lastNote = function (s) { var n = notesFor(s); return n.length ? n[n.length - 1].created_at : ''; };
 
   function kpis() {
     var lots = S.filter(function (s) { return s.kind === 'Surface lot'; });
     var ac = lots.reduce(function (a, s) { return a + s.ac; }, 0);
     var priv = lots.filter(isPrivate).reduce(function (a, s) { return a + s.ac; }, 0);
     var decks = S.filter(function (s) { return s.kind === 'Parking deck'; }).length;
-    var k = [[lots.length, 'surface lots'], [ac.toFixed(0) + ' ac', 'in surface lots'], [Math.round(100 * priv / ac) + '%', 'of that acreage privately held'], [decks, 'deck parcels'], [S.filter(function (s) { return s.nn; }).length, 'sites with our notes']];
+    var k = [[lots.length, 'surface lots'], [ac.toFixed(0) + ' ac', 'in surface lots'], [Math.round(100 * priv / ac) + '%', 'of that acreage privately held'], [decks, 'deck parcels'], [S.filter(nn).length, 'sites with our notes']];
     $('#kpis').innerHTML = k.map(function (x) { return '<div class="kpi"><b>' + esc(x[0]) + '</b><span>' + esc(x[1]) + '</span></div>'; }).join('');
   }
 
   function match(s) {
     if (!state.kinds[s.kind]) return false;
-    if (state.f.notes && !s.nn) return false;
+    if (state.f.notes && !nn(s)) return false;
     if (state.f.news && !s.news.length) return false;
     if (state.f['private'] && !isPrivate(s)) return false;
     if (state.f.dev && !devFlag(s)) return false;
@@ -49,7 +53,8 @@
       if (k === 'val') return y.land - x.land;
       if (k === 'owner') return x.owner.localeCompare(y.owner);
       if (k === 'sale') return String(y.sale || '').localeCompare(String(x.sale || ''));
-      return ((y.nn * 2 + y.news.length) - (x.nn * 2 + x.news.length)) || y.ac - x.ac;
+      if (k === 'recent') return String(lastNote(y)).localeCompare(String(lastNote(x))) || y.ac - x.ac;
+      return ((nn(y) * 2 + y.news.length) - (nn(x) * 2 + x.news.length)) || y.ac - x.ac;
     });
   }
 
@@ -57,7 +62,7 @@
     var vis = S.filter(match);
     $('#count').textContent = vis.length + ' of ' + S.length + ' sites';
     $('#list').innerHTML = sorted(vis).map(function (s) {
-      var flags = (s.nn ? '<span class="flag n1">' + s.nn + ' note' + (s.nn > 1 ? 's' : '') + '</span>' : '') +
+      var c = nn(s), flags = (c ? '<span class="flag n1">' + c + ' note' + (c > 1 ? 's' : '') + '</span>' : '') +
         (s.news.length ? '<span class="flag n2">' + s.news.length + ' news</span>' : '') +
         (s.zoning[0] ? '<span class="flag">' + esc(s.zoning[0].code) + '</span>' : '') +
         s.tags.filter(function (t) { return !/City|Public/.test(t); }).slice(0, 2).map(function (t) { return '<span class="flag">' + esc(t.replace(' (by mailing address)', '')) + '</span>'; }).join('');
@@ -85,9 +90,13 @@
       return [f.Name || f.asset_name, f.operator_info || f.Owner, (f.Num_Spaces || f.parking_space_count) ? (f.Num_Spaces || f.parking_space_count) + ' spaces' : '', f.Levels ? f.Levels + ' levels' : '', f.pricing_structure || '', f.public_availability || '', f.MonthlyAct ? 'monthly accounts: ' + f.MonthlyAct : ''].filter(Boolean).map(esc).join(' · ');
     }).join('<br>');
     var nts = notesFor(s);
-    var notesHtml = !s.nn ? '<p class="empty">Nothing in our email or Drive on this lot.</p>' :
-      !NOTES ? '<p class="empty">' + s.nn + ' note' + (s.nn > 1 ? 's' : '') + ' from South Atlantic Sites. <a href="#" id="unl2">Unlock notes</a> to read.</p>' :
-      nts.map(function (n) { return '<div class="note"><div class="m">' + esc(n.date) + ' · ' + esc(n.src) + ' · ' + esc(n.title) + '</div>' + esc(n.text) + '</div>'; }).join('');
+    var notesHtml = (nts.length ? nts.map(function (n) {
+      var mine = ME && (n.author_id === ME.id || ME.is_admin);
+      var when = n.note_date || (n.created_at || '').slice(0, 10);
+      return '<div class="note" data-nid="' + esc(n.id) + '"><div class="m">' + esc(when) + (n.source ? ' · ' + esc(n.source) : '') + (n.title ? ' · ' + esc(n.title) : '') + ' · ' + esc(n.author_name || 'South Atlantic Sites') + (n.edited_at ? ' (edited)' : '') + '</div><div class="nb">' + esc(n.body).replace(/\n/g, '<br>') + '</div>' +
+        (mine ? '<div class="acts"><button type="button" class="linkish n-edit">Edit</button><button type="button" class="linkish n-del">Delete</button></div>' : '') + '</div>';
+    }).join('') : '<p class="empty">No notes on this lot yet.</p>') +
+      '<form class="addnote" id="addnote"><label class="sr" for="nt">Add a note</label><textarea id="nt" rows="3" maxlength="5000" placeholder="Add a note (Parkway and South Atlantic Sites will see it)"></textarea><button type="submit">Add note</button><span class="m" id="ntmsg"></span></form>';
     var titleCase = s.addr.join(', ').toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); });
     $('#sheet').innerHTML = '<button class="back" id="back">← All sites</button>' +
       '<div style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)"><span class="dot" style="margin:0;background:' + HEX[s.kind] + '"></span>' + esc(s.kind) + (s.outside ? ' · just outside downtown boundary' : '') + '</div>' +
@@ -102,7 +111,7 @@
       '<dt>Tags</dt><dd>' + (s.tags.map(esc).join(', ') || 'Private') + '</dd></dl>' +
       (s.grp.n > 1 ? '<p style="font-size:14px">Same owner mailing address controls <b>' + s.grp.n + ' lots</b> on this map (' + s.grp.ac + ' ac). <a href="#" id="grp">Show them</a></p>' : '') +
       (fac ? '<h3>Operator and rates (City parking data)</h3><p style="font-size:14px">' + fac + '</p>' : '') +
-      '<h3>Our notes (South Atlantic Sites)</h3>' + notesHtml +
+      '<h3>Notes</h3>' + notesHtml +
       '<h3>News and public record</h3>' + (s.news.length ? s.news.map(function (n) { return '<div class="news"><div class="m">' + esc(n.date) + ' · ' + esc(n.source) + '</div>' + esc(n.text) + (n.url ? ' <a href="' + esc(n.url) + '" target="_blank" rel="noopener">Read</a>' : '') + '</div>'; }).join('') : '<p class="empty">No coverage found for this lot.</p>') +
       (s.permits.length ? '<h3>City permits</h3>' + s.permits.map(function (p) { return '<div class="news" style="border-color:var(--line)"><div class="m">' + esc(p.status) + ' · ' + esc(p.issued || p.applied || '') + (p.cost > 1 ? ' · ' + money(p.cost) : '') + '</div>' + esc(((p.work || '') + ' ' + (p.desc || '')).slice(0, 220)) + '</div>'; }).join('') : '') +
       '<h3>Look it up</h3><div class="links">' + (s.reid ? '<a target="_blank" rel="noopener" href="https://services.wake.gov/realestate/Account.asp?id=' + esc(s.reid) + '">Wake County tax record</a>' : '') +
@@ -111,11 +120,38 @@
       '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + s.lat + ',' + s.lon + '">Google Maps</a></div>';
     $('#sheet').classList.add('open');
     $('#sheet').scrollTop = 0;
-    $('#back').onclick = function () { sel = null; $('#sheet').classList.remove('open'); render(); };
+    $('#back').onclick = function () { sel = null; try { history.replaceState(null, '', MAP_URL); } catch (e) { /* ignore */ } $('#sheet').classList.remove('open'); render(); };
     var g = $('#grp');
     if (g) g.onclick = function (e) { e.preventDefault(); state.q = s.mail.split(',')[0]; $('#q').value = state.q; sel = null; $('#sheet').classList.remove('open'); render(); fitVisible(); };
-    var u = $('#unl2');
-    if (u) u.onclick = function (e) { e.preventDefault(); showPw(); };
+    $('#addnote').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var body = $('#nt').value.trim();
+      if (!body) return;
+      $('#ntmsg').textContent = 'Saving…';
+      SB.from('site_notes').insert({ team_id: TEAM, map_key: MAP_KEY, site_id: s.id, body: body }).select().single().then(function (r) {
+        if (r.error) { $('#ntmsg').textContent = r.error.message; return; }
+        addNote(r.data); sheet(s);
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#sheet .note'), function (el) {
+      var id = el.dataset.nid, n = notesFor(s).filter(function (x) { return x.id === id; })[0];
+      var ed = el.querySelector('.n-edit'), del = el.querySelector('.n-del');
+      if (ed) ed.onclick = function () {
+        el.querySelector('.nb').innerHTML = '<textarea rows="4" maxlength="5000" style="width:100%;font:inherit;font-size:15px;padding:8px;border:1px solid var(--line);border-radius:8px"></textarea>';
+        var ta = el.querySelector('textarea'); ta.value = n.body; ta.focus();
+        ed.textContent = 'Save';
+        ed.onclick = function () {
+          SB.from('site_notes').update({ body: ta.value }).eq('id', id).select().single().then(function (r) {
+            if (r.error) { ed.textContent = r.error.message; return; }
+            addNote(r.data); sheet(s);
+          });
+        };
+      };
+      if (del) del.onclick = function () {
+        if (del.textContent !== 'Click again to delete') { del.textContent = 'Click again to delete'; return; }
+        SB.from('site_notes').delete().eq('id', id).then(function (r) { if (!r.error) { dropNote(id); sheet(s); } });
+      };
+    });
     render();
   }
 
@@ -128,7 +164,9 @@
   function open(id) {
     var s = byId[id];
     if (!s) return;
+    $('#admin').hidden = true;
     sheet(s);
+    try { history.replaceState(null, '', '#s=' + s.id); } catch (e) { /* ignore */ }
     var f = siteData.getFeatureById(String(id));
     if (f) { map.fitBounds(bounds(f.getGeometry()), 120); if (map.getZoom() > 19) map.setZoom(19); }
   }
@@ -138,36 +176,6 @@
     $('#legend').classList.toggle('show', on);
     $('#legend').innerHTML = '<b>Zoning (base district)</b><br>' + ZC.map(function (c) { return '<div><i style="background:' + c[1] + '"></i>' + c[0].replace('-', '') + ' · ' + c[2] + '</div>'; }).join('') + '<div style="margin-top:4px;color:var(--mute)">Click a zone for its full code and conditions.</div>';
   }
-
-  // ---- notes (encrypted) ----
-  var b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
-  function decrypt(pw) {
-    return fetch('notes.enc.json').then(function (r) { return r.json(); }).then(function (e) {
-      var enc = new TextEncoder();
-      return crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']).then(function (base) {
-        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(e.salt), iterations: e.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-      }).then(function (key) {
-        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(e.iv) }, key, b64(e.ct));
-      }).then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
-    });
-  }
-  function unlocked(n, pw) {
-    NOTES = n;
-    try { sessionStorage.setItem('pkwyNotes', pw); } catch (e) { /* private mode */ }
-    $('#pwform').hidden = true;
-    $('#unlock').textContent = 'Notes unlocked';
-    $('#unlock').classList.add('on');
-    if (sel != null) sheet(byId[sel]);
-  }
-  function showPw() { $('#pwform').hidden = false; $('#pw').focus(); }
-  $('#unlock').addEventListener('click', function () { if (!NOTES) showPw(); });
-  $('#pwform').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var pw = $('#pw').value;
-    $('#pwmsg').textContent = 'Checking…';
-    decrypt(pw).then(function (n) { $('#pwmsg').textContent = ''; unlocked(n, pw); }).catch(function () { $('#pwmsg').textContent = 'That password did not work.'; });
-  });
-  try { var saved = sessionStorage.getItem('pkwyNotes'); if (saved) decrypt(saved).then(function (n) { unlocked(n, saved); }).catch(function () {}); } catch (e) { /* ignore */ }
 
   // ---- map ----
   window.pkwyInit = function () {
@@ -187,8 +195,8 @@
       tip.style.left = (e.domEvent.clientX - r.left + 14) + 'px'; tip.style.top = (e.domEvent.clientY - r.top + 14) + 'px';
     };
 
-    Promise.all([fetch('sites.json').then(function (r) { return r.json(); }), fetch('zoning.json').then(function (r) { return r.json(); })]).then(function (res) {
-      S = res[0]; var Z = res[1];
+    Promise.all([loadPrivate(), fetch('zoning.json').then(function (r) { return r.json(); })]).then(function (res) {
+      var Z = res[1];
       S.forEach(function (s) { byId[s.id] = s; });
 
       zoneData = new google.maps.Data();
@@ -230,21 +238,136 @@
       tog('#L_zone', zoneData); tog('#L_ovl', ovlData); tog('#L_dt', dtData);
       $('#L_sat').addEventListener('change', function (e) { map.setMapTypeId(e.target.checked ? 'hybrid' : 'roadmap'); });
       kpis(); render();
+      var m = /^#s=(.+)$/.exec(location.hash);
+      if (m && byId[decodeURIComponent(m[1])]) open(decodeURIComponent(m[1]));
+      live();
     }).catch(function (err) {
-      $('#list').innerHTML = '<p class="empty" style="padding:14px">The map data did not load. Refresh the page to try again.</p>';
+      $('#list').innerHTML = '<p class="empty" style="padding:14px">' + esc(err && err.userMsg ? err.userMsg : 'The map data did not load. Refresh the page to try again.') + '</p>';
       console.log(err);
     });
   };
 
-  $('#list').addEventListener('click', function (e) { var b = e.target.closest('.item'); if (b) open(isNaN(b.dataset.id) ? b.dataset.id : +b.dataset.id); });
+  $('#list').addEventListener('click', function (e) { var b = e.target.closest('.item'); if (b) open(b.dataset.id); });
   $('#q').addEventListener('input', function (e) { state.q = e.target.value.trim(); render(); });
   $('#sort').addEventListener('change', function (e) { state.sort = e.target.value; render(); });
   $('#kinds').addEventListener('click', function (e) { var b = e.target.closest('.chip'); if (!b) return; var on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); if (on) state.kinds[b.dataset.k] = 1; else delete state.kinds[b.dataset.k]; render(); });
   $('#flags').addEventListener('click', function (e) { var b = e.target.closest('.chip'); if (!b) return; var on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); if (on) state.f[b.dataset.f] = 1; else delete state.f[b.dataset.f]; render(); });
   if (innerWidth < 700) $('#layers').open = false;
 
-  var s = document.createElement('script');
-  s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(CFG.mapsKey) + '&v=weekly&loading=async&callback=pkwyInit';
-  s.async = true;
-  document.head.appendChild(s);
+  // ---- private data (Supabase) ----
+  function addNote(n) {
+    var arr = NOTES[n.site_id] = (NOTES[n.site_id] || []).filter(function (x) { return x.id !== n.id; });
+    arr.push(n);
+    arr.sort(function (a, b) { return String(a.note_date || a.created_at).localeCompare(String(b.note_date || b.created_at)) || String(a.created_at).localeCompare(String(b.created_at)); });
+  }
+  function dropNote(id) { Object.keys(NOTES).forEach(function (k) { NOTES[k] = NOTES[k].filter(function (x) { return x.id !== id; }); }); }
+  function loadPrivate() {
+    return Promise.all([
+      SB.from('team_files').select('team_id, body').eq('key', MAP_KEY + '/sites').limit(1),
+      SB.from('site_notes').select('*').eq('map_key', MAP_KEY).order('created_at')
+    ]).then(function (r) {
+      if (r[0].error) throw r[0].error;
+      var row = (r[0].data || [])[0];
+      if (!row) { var e = new Error('no access'); e.userMsg = 'Your account does not have access to this map yet. Contact Mike Wilen at South Atlantic Sites (919-438-0934).'; throw e; }
+      TEAM = row.team_id; S = row.body;
+      S.forEach(function (s) { byId[s.id] = s; });
+      (r[1].data || []).forEach(addNote);
+    });
+  }
+  function live() {
+    SB.channel('site_notes_' + MAP_KEY).on('postgres_changes', { event: '*', schema: 'public', table: 'site_notes', filter: 'map_key=eq.' + MAP_KEY }, function (p) {
+      if (p.eventType === 'DELETE') dropNote(p.old.id); else addNote(p.new);
+      if (sel != null && !document.querySelector('#sheet textarea:focus')) sheet(byId[sel]); else render();
+    }).subscribe();
+  }
+
+  // ---- admin: invite people to the Parkway team ----
+  function renderAdmin() {
+    var p = $('#admin');
+    p.innerHTML = '<button class="back" id="adm-close">← Close</button><h3 style="margin-top:4px">Invite someone to this map</h3>' +
+      '<form class="admform" id="adm-inv"><input name="full_name" placeholder="Full name" required maxlength="80"><input name="email" type="email" placeholder="Email" required><input name="company" placeholder="Company" value="Parkway Corporation"><button type="submit">Send invitation</button><span class="m" id="adm-msg"></span></form>' +
+      '<p class="m">They get an email with a link to set their password, which opens this map. If they already have an account, they are just added. Remove people from the Admin tab on the Culver\'s map.</p>';
+    $('#adm-close').onclick = function () { p.hidden = true; };
+    $('#adm-inv').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = new FormData(e.target);
+      $('#adm-msg').textContent = 'Sending…';
+      SB.functions.invoke('invite-client', { body: { action: 'invite', map: MAP_KEY, team_id: TEAM, full_name: f.get('full_name'), email: f.get('email'), company: f.get('company') } }).then(function (r) {
+        $('#adm-msg').textContent = r.error ? 'Could not send: ' + (r.error.message || r.error) : (r.data && r.data.sent === 'invite' ? 'Invitation sent.' : 'They already had an account; added to ' + (r.data && r.data.team) + '.');
+        if (!r.error) e.target.reset();
+      });
+    });
+  }
+  $('#admin-btn').addEventListener('click', function () { renderAdmin(); $('#admin').hidden = false; });
+
+  // ---- sign-in ----
+  var startHash = location.hash, hp = new URLSearchParams(startHash.replace(/^#/, ''));
+  var linkType = hp.get('type'), linkError = hp.get('error_description');
+  function gateMsg(t, bad) { var m = $('#gate-msg'); m.textContent = t || ''; m.className = bad ? 'bad' : ''; }
+  function showForm(id) { ['#f-login', '#f-setpw'].forEach(function (f) { $(f).hidden = f !== id; }); }
+  function setPwForm(kind, user) {
+    showForm('#f-setpw');
+    $('#setpw-intro').textContent = kind === 'recovery' ? 'Choose a new password.' : 'Welcome! Set your name and a password to finish setting up your account.';
+    $('#sp-name').value = (user.user_metadata && user.user_metadata.full_name) || '';
+  }
+  var started = false;
+  function start(user) {
+    if (started) return;
+    started = true;
+    SB.from('profiles').select('*').eq('id', user.id).single().then(function (r) {
+      ME = r.data || { id: user.id, is_admin: false, full_name: '' };
+      $('#me-name').textContent = ME.full_name || user.email;
+      $('#admin-btn').hidden = !ME.is_admin;
+      document.body.classList.remove('gated');
+      var s = document.createElement('script');
+      s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(CFG.mapsKey) + '&v=weekly&loading=async&callback=pkwyInit';
+      s.async = true;
+      document.head.appendChild(s);
+    });
+  }
+  $('#f-login').addEventListener('submit', function (e) {
+    e.preventDefault();
+    gateMsg('Signing in…');
+    SB.auth.signInWithPassword({ email: $('#li-email').value.trim(), password: $('#li-pass').value }).then(function (r) {
+      if (r.error) { gateMsg(r.error.message === 'Invalid login credentials' ? 'That email and password don\'t match. Try again or reset your password.' : r.error.message, true); return; }
+      gateMsg(''); start(r.data.user);
+    });
+  });
+  $('#li-forgot').addEventListener('click', function () {
+    var email = $('#li-email').value.trim();
+    if (!email) { gateMsg('Type your email above first, then click "Forgot your password?".', true); $('#li-email').focus(); return; }
+    SB.auth.resetPasswordForEmail(email, { redirectTo: MAP_URL }).then(function (r) {
+      gateMsg(r.error ? r.error.message : 'If that email has an account, a link to set a new password is on its way.', !!r.error);
+    });
+  });
+  $('#f-setpw').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('#sp-name').value.trim(), p1 = $('#sp-pass').value, p2 = $('#sp-pass2').value;
+    if (p1 !== p2) { gateMsg('The two passwords don\'t match.', true); return; }
+    gateMsg('Saving…');
+    SB.auth.updateUser({ password: p1, data: { full_name: name } }).then(function (r) {
+      if (r.error) { gateMsg(r.error.message, true); return; }
+      SB.auth.getUser().then(function (u) {
+        SB.from('profiles').update({ full_name: name }).eq('id', u.data.user.id).then(function () {
+          try { history.replaceState(null, '', MAP_URL); } catch (err) { /* ignore */ }
+          gateMsg(''); start(u.data.user);
+        });
+      });
+    });
+  });
+  $('#signout').addEventListener('click', function () { SB.auth.signOut().then(function () { location.replace(MAP_URL); }); });
+
+  if (!window.supabase) { gateMsg('The sign-in service did not load. Refresh the page to try again.', true); return; }
+  SB = window.supabase.createClient(CC.supabaseUrl, CC.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+  if (linkError) gateMsg(linkError.replace(/\+/g, ' ') + '. Ask South Atlantic Sites for a new link, or use "Forgot your password?".', true);
+  SB.auth.getSession().then(function (r) {
+    var user = r.data.session && r.data.session.user;
+    if (!linkError) gateMsg('');
+    if (user && (linkType === 'invite' || linkType === 'recovery')) setPwForm(linkType, user);
+    else if (user) start(user);
+    else showForm('#f-login');
+  });
+  SB.auth.onAuthStateChange(function (ev, session) {
+    if (ev === 'PASSWORD_RECOVERY' && session) setPwForm('recovery', session.user);
+  });
 })();

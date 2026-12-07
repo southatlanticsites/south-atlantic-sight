@@ -3,10 +3,16 @@
 //   { action: "invite", email, full_name, company, team_id }  -> emails an invitation (or a
 //        password-reset link if they already have an account) and adds them to the team
 //   { action: "resend", email }                                -> sends a fresh set-password link
+//   optional "map": which map the emailed link opens (see MAPS); defaults to the Culver's map
 // Supabase provides SUPABASE_URL and the project's secret key(s) automatically.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const MAP_URL = "https://southatlanticsites.github.io/south-atlantic-sight/culvers/";
+const BASE = "https://southatlanticsites.github.io/south-atlantic-sight/";
+const MAPS: Record<string, string> = {
+  "culvers": BASE + "culvers/",
+  "carolina-cuppa": BASE + "scooters/carolina-cuppa/",
+  "parkway-raleigh": BASE + "parkway-raleigh/",
+};
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -36,6 +42,7 @@ Deno.serve(async (req) => {
 
   let body: Record<string, string>;
   try { body = await req.json(); } catch { return reply(400, { error: "Bad request." }); }
+  const MAP_URL = MAPS[String(body.map ?? "")] ?? MAPS["culvers"];
   const email = String(body.email ?? "").trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reply(400, { error: "That email address doesn't look right." });
 

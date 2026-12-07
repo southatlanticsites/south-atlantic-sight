@@ -8,9 +8,32 @@
 <link rel="icon" href="../assets/sas-lantern.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
 </head>
-<body>
+<body class="gated">
+<div id="gate" role="dialog" aria-labelledby="gate-h">
+  <div class="gate-card">
+    <img src="../assets/sas-lantern.png" alt="" width="48" height="48">
+    <h1 id="gate-h">Downtown Raleigh parking</h1>
+    <p class="gate-sub">Prepared for Parkway Corporation by South Atlantic Sites</p>
+    <form id="f-login" autocomplete="on" hidden>
+      <label>Email<input id="li-email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="li-pass" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <button type="button" id="li-forgot" class="linkish">Forgot your password?</button>
+    </form>
+    <form id="f-setpw" hidden autocomplete="on">
+      <p id="setpw-intro"></p>
+      <label>Your name (shown on your notes)<input id="sp-name" type="text" autocomplete="name" required maxlength="80"></label>
+      <label>New password (8+ characters)<input id="sp-pass" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Password again<input id="sp-pass2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button type="submit">Save and open the map</button>
+    </form>
+    <p id="gate-msg" role="status" aria-live="polite">Loading…</p>
+    <p class="gate-fine">Access is by invitation from South Atlantic Sites. Questions: mike@southatlanticsites.com · 919-438-0934</p>
+  </div>
+</div>
+
 <header>
   <img src="../assets/sas-lantern.png" alt="" width="40" height="40">
   <div>
@@ -18,6 +41,7 @@
     <div class="sub">Prepared for David Dobkin, Parkway Corporation, by <a href="https://www.southatlanticsites.com" target="_blank" rel="noopener">South Atlantic Sites</a> · Data as of Nov 24, 2026</div>
   </div>
   <div class="kpis" id="kpis"></div>
+  <div class="me"><span id="me-name"></span> <button type="button" class="linkish" id="signout">Sign out</button></div>
 </header>
 <main>
   <div class="mapwrap">
@@ -40,22 +64,24 @@
         <button class="chip" aria-pressed="true" data-k="Noted site"><i style="background:var(--note)"></i>Noted sites</button>
       </div>
       <div class="chips" id="flags">
-        <button class="chip" aria-pressed="false" data-f="notes">Our notes</button>
+        <button class="chip" aria-pressed="false" data-f="notes">Has notes</button>
         <button class="chip" aria-pressed="false" data-f="news">In the news</button>
         <button class="chip" aria-pressed="false" data-f="private">Private owners only</button>
         <button class="chip" aria-pressed="false" data-f="dev">Development activity</button>
       </div>
       <div class="row2"><span id="count"></span>
-        <button class="unlock" id="unlock" type="button">Unlock notes</button>
-        <select id="sort" aria-label="Sort"><option value="ac">Largest first</option><option value="notes">Notes and news first</option><option value="val">Highest land value</option><option value="owner">Owner A to Z</option><option value="sale">Most recent sale</option></select></div>
-      <form id="pwform" hidden><input type="password" id="pw" placeholder="Notes password" autocomplete="current-password" aria-label="Notes password"><button type="submit">Unlock</button><span id="pwmsg"></span></form>
+        <button type="button" class="linkish" id="admin-btn" hidden>Invite people</button>
+        <select id="sort" aria-label="Sort"><option value="ac">Largest first</option><option value="notes">Notes and news first</option><option value="recent">Latest notes first</option><option value="val">Highest land value</option><option value="owner">Owner A to Z</option><option value="sale">Most recent sale</option></select></div>
     </div>
+    <div id="admin" class="sheet" hidden></div>
     <div id="sheet" class="sheet" aria-live="polite"></div>
     <div id="list" role="list"></div>
-    <details class="foot"><summary>Sources and method</summary>Wake County parcels (owner, values, sales); City of Raleigh planimetric parking areas, building footprints, zoning, overlays, permits and parking facility data; South Atlantic Sites notes (password protected); news links as cited. A lot is a parcel at least half covered by paved parking (or a third with almost no building); adjoining parcels with the same owner are merged. Space counts marked ≈ are estimates at 330 SF per space. Confirm owner and zoning before relying on them.</details>
+    <details class="foot"><summary>Sources and method</summary>Wake County parcels (owner, values, sales); City of Raleigh planimetric parking areas, building footprints, zoning, overlays, permits and parking facility data; South Atlantic Sites notes; news links as cited. A lot is a parcel at least half covered by paved parking (or a third with almost no building); adjoining parcels with the same owner are merged. Space counts marked ≈ are estimates at 330 SF per space. Confirm owner and zoning before relying on them.</details>
   </aside>
 </main>
-<script src="../js/config.js?v=18"></script>
-<script src="app.js?v=1"></script>
+<script src="../js/config.js?v=19"></script>
+<script src="../culvers/config.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
