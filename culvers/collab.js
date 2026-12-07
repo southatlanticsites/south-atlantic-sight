@@ -5,6 +5,7 @@
   const CC = window.CULVERS_CONFIG;
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MAP_KEY = window.COLLAB_MAP || 'culvers'; // tells invite-client which map the emailed link opens
   const MAP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
   const STATUS = { new: 'New', reviewing: 'Under review', pursuing: 'Pursuing', passed: 'Passed' };
   const fmtDate = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -372,7 +373,7 @@
       e.preventDefault();
       const msg = inv.querySelector('.pg-msg'), f = new FormData(inv);
       msg.textContent = 'Sending…';
-      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'invite', full_name: f.get('full_name'), email: f.get('email'), company: f.get('company'), team_id: f.get('team_id') } });
+      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'invite', map: MAP_KEY, full_name: f.get('full_name'), email: f.get('email'), company: f.get('company'), team_id: f.get('team_id') } });
       if (error || !data || data.error) { msg.textContent = (data && data.error) || await fnError(error); return; }
       msg.textContent = data.sent === 'invite' ? 'Invitation sent.' : 'They already had an account; added to ' + data.team + '.';
       inv.reset(); reloadPeople();
@@ -390,7 +391,7 @@
     }));
     pane.querySelectorAll('.ad-resend').forEach(b => b.addEventListener('click', async () => {
       b.textContent = 'Sending…';
-      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'resend', email: b.dataset.email } });
+      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'resend', map: MAP_KEY, email: b.dataset.email } });
       b.textContent = error || (data && data.error) ? 'Failed' : 'Link sent';
     }));
     pane.querySelectorAll('.ad-delteam').forEach(b => b.addEventListener('click', async () => {

@@ -118,6 +118,7 @@
 <script src="js/sewer-sources.js?v=19"></script>
 <script src="js/water-sources.js?v=19"></script>
 <script>
+window.COLLAB_MAP = 'carolina-cuppa'; // invite emails link back to this map
 // this team map leaves out the South Atlantic Sites listings layer
 window.SIGHT_LAYERS = window.SIGHT_LAYERS.filter(l => l.id !== 'listings');
 window.SIGHT_CONFIG.defaultLayers = window.SIGHT_CONFIG.defaultLayers.filter(id => id !== 'listings');
@@ -125,6 +126,6 @@ window.SIGHT_CONFIG.defaultLayers = window.SIGHT_CONFIG.defaultLayers.filter(id 
 <script src="culvers/config.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- collab.js signs the visitor in, then loads js/app.js (the map) -->
-<script src="culvers/collab.js?v=1"></script>
+<script src="culvers/collab.js?v=2"></script>
 </body>
 </html>
