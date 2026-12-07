@@ -1,6 +1,6 @@
 # Scooter's team map
 
-Live at https://southatlanticsites.github.io/south-atlantic-sight/scooters/
+Live at https://southatlanticsites.github.io/south-atlantic-sight/scooters/carolina-cuppa/ (the old /scooters/ link forwards there)
 
 Same sign-in, teams, pings and notes as the Culver's map (`../culvers/`, same Supabase project).
 This page only changes the branding. Who sees what is still decided by the database.
