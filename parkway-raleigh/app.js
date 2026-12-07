@@ -14,13 +14,15 @@
   var ZC = [['DX', '#b85fa3', 'Downtown mixed use'], ['CX', '#d96b6b', 'Commercial mixed use'], ['OX', '#5f86cf', 'Office mixed use'], ['IX', '#a8875a', 'Industrial mixed use'], ['NX', '#e3a13f', 'Neighborhood mixed use'], ['RX', '#d8c14a', 'Residential mixed use'], ['PD', '#4fa77c', 'Planned development'], ['OP', '#3fa9ad', 'Office park'], ['R-', '#e0d56f', 'Residential'], ['IH', '#8a7250', 'Heavy industrial']];
   var zcol = function (z) { z = z || ''; for (var i = 0; i < ZC.length; i++) if (z.indexOf(ZC[i][0]) === 0) return ZC[i][1]; return '#999999'; };
 
-  var S = [], byId = {}, NOTES = {}, SB = null, ME = null, TEAM = null, map, siteData, zoneData, ovlData, dtData, sel = null, tip, info;
+  var S = [], byId = {}, NOTES = {}, MK = {}, MKOFF = [], MKASOF = '', mktMarkers = [], SB = null, ME = null, TEAM = null, map, siteData, zoneData, ovlData, dtData, sel = null, tip, info;
   var state = { q: '', kinds: { 'Surface lot': 1, 'Parking deck': 1, 'Noted site': 1 }, f: {}, sort: 'ac' };
 
   var isPrivate = function (s) { return !s.tags.some(function (t) { return /City of Raleigh|Public|Religious|Condo/.test(t); }); };
   var devFlag = function (s) { return s.tags.some(function (t) { return /Development|construction/.test(t); }); };
   var notesFor = function (s) { return NOTES[s.id] || []; };
   var nn = function (s) { return notesFor(s).length; };
+  var mk = function (s) { return MK[s.id] || []; };
+  var mkOps = function (items) { var o = []; items.forEach(function (x) { var n = x.op || 'Operator not listed'; if (o.indexOf(n) < 0) o.push(n); }); return o; };
   var lastNote = function (s) { var n = notesFor(s); return n.length ? n[n.length - 1].created_at : ''; };
 
   function kpis() {
@@ -28,7 +30,7 @@
     var ac = lots.reduce(function (a, s) { return a + s.ac; }, 0);
     var priv = lots.filter(isPrivate).reduce(function (a, s) { return a + s.ac; }, 0);
     var decks = S.filter(function (s) { return s.kind === 'Parking deck'; }).length;
-    var k = [[lots.length, 'surface lots'], [ac.toFixed(0) + ' ac', 'in surface lots'], [Math.round(100 * priv / ac) + '%', 'of that acreage privately held'], [decks, 'deck parcels'], [S.filter(nn).length, 'sites with our notes']];
+    var k = [[lots.length, 'surface lots'], [ac.toFixed(0) + ' ac', 'in surface lots'], [Math.round(100 * priv / ac) + '%', 'of that acreage privately held'], [decks, 'deck parcels'], [S.filter(nn).length, 'sites with our notes'], [S.filter(function (s) { return mk(s).length; }).length, 'marketed for parking']];
     $('#kpis').innerHTML = k.map(function (x) { return '<div class="kpi"><b>' + esc(x[0]) + '</b><span>' + esc(x[1]) + '</span></div>'; }).join('');
   }
 
@@ -36,6 +38,7 @@
     if (!state.kinds[s.kind]) return false;
     if (state.f.notes && !nn(s)) return false;
     if (state.f.news && !s.news.length) return false;
+    if (state.f.mkt && !mk(s).length) return false;
     if (state.f['private'] && !isPrivate(s)) return false;
     if (state.f.dev && !devFlag(s)) return false;
     if (state.q) {
@@ -53,6 +56,7 @@
       if (k === 'val') return y.land - x.land;
       if (k === 'owner') return x.owner.localeCompare(y.owner);
       if (k === 'sale') return String(y.sale || '').localeCompare(String(x.sale || ''));
+      if (k === 'mkt') return (mk(y).length ? 1 : 0) - (mk(x).length ? 1 : 0) || y.ac - x.ac;
       if (k === 'recent') return String(lastNote(y)).localeCompare(String(lastNote(x))) || y.ac - x.ac;
       return ((nn(y) * 2 + y.news.length) - (nn(x) * 2 + x.news.length)) || y.ac - x.ac;
     });
@@ -64,6 +68,7 @@
     $('#list').innerHTML = sorted(vis).map(function (s) {
       var c = nn(s), flags = (c ? '<span class="flag n1">' + c + ' note' + (c > 1 ? 's' : '') + '</span>' : '') +
         (s.news.length ? '<span class="flag n2">' + s.news.length + ' news</span>' : '') +
+        (mk(s).length ? '<span class="flag n3">' + esc(mkOps(mk(s)).join(', ')) + '</span>' : '') +
         (s.zoning[0] ? '<span class="flag">' + esc(s.zoning[0].code) + '</span>' : '') +
         s.tags.filter(function (t) { return !/City|Public/.test(t); }).slice(0, 2).map(function (t) { return '<span class="flag">' + esc(t.replace(' (by mailing address)', '')) + '</span>'; }).join('');
       return '<button class="item' + (sel === s.id ? ' on' : '') + '" role="listitem" data-id="' + esc(s.id) + '"><span class="dot" style="background:' + HEX[s.kind] + '"></span><span class="n">' + esc(s.name) + '</span><span class="a">' + s.ac.toFixed(2) + ' ac</span><span class="o">' + esc(s.owner) + '</span><span class="flags">' + flags + '</span></button>';
@@ -111,6 +116,7 @@
       '<dt>Tags</dt><dd>' + (s.tags.map(esc).join(', ') || 'Private') + '</dd></dl>' +
       (s.grp.n > 1 ? '<p style="font-size:14px">Same owner mailing address controls <b>' + s.grp.n + ' lots</b> on this map (' + s.grp.ac + ' ac). <a href="#" id="grp">Show them</a></p>' : '') +
       (fac ? '<h3>Operator and rates (City parking data)</h3><p style="font-size:14px">' + fac + '</p>' : '') +
+      mktHtml(mk(s)) +
       '<h3>Notes</h3>' + notesHtml +
       '<h3>News and public record</h3>' + (s.news.length ? s.news.map(function (n) { return '<div class="news"><div class="m">' + esc(n.date) + ' · ' + esc(n.source) + '</div>' + esc(n.text) + (n.url ? ' <a href="' + esc(n.url) + '" target="_blank" rel="noopener">Read</a>' : '') + '</div>'; }).join('') : '<p class="empty">No coverage found for this lot.</p>') +
       (s.permits.length ? '<h3>City permits</h3>' + s.permits.map(function (p) { return '<div class="news" style="border-color:var(--line)"><div class="m">' + esc(p.status) + ' · ' + esc(p.issued || p.applied || '') + (p.cost > 1 ? ' · ' + money(p.cost) : '') + '</div>' + esc(((p.work || '') + ' ' + (p.desc || '')).slice(0, 220)) + '</div>'; }).join('') : '') +
@@ -153,6 +159,29 @@
       };
     });
     render();
+  }
+
+  function mktItem(x) {
+    var bits = [x.src, x.rate, x.note === 'monthly' ? 'monthly offered' : x.note === 'bookable' ? 'bookable online' : ''].filter(Boolean).map(esc).join(' · ');
+    return '<div class="mkt"><b>' + esc(x.op || 'Operator not listed') + '</b> · ' + esc(x.name) + '<div class="m">' + bits + (x.url ? ' · <a href="' + esc(x.url) + '" target="_blank" rel="noopener">View listing</a>' : '') + '</div></div>';
+  }
+  function mktHtml(items) {
+    if (!items.length) return '';
+    return '<h3>Marketed for parking</h3>' + items.map(mktItem).join('') +
+      '<div class="mkt-src">Listings found ' + esc(MKASOF) + ' on SpotHero, ParkWhiz, ParkMobile, The Car Park and Premium Parking. Rates are the lowest advertised and change often.</div>';
+  }
+  function drawMktOff() {
+    mktMarkers.forEach(function (m) { m.setMap(null); });
+    mktMarkers = MKOFF.map(function (o) {
+      var m = new google.maps.Marker({ position: { lat: o.lat, lng: o.lng }, map: $('#L_mkt').checked ? map : null, zIndex: 20,
+        title: mkOps(o.items).join(', ') + ' · ' + o.addr,
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#0a7a55', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
+      m.addListener('click', function () {
+        info.setContent('<div style="max-width:300px;font-size:13.5px"><b>Marketed parking not in the lot list</b><div style="color:#5b6770">' + esc(o.addr) + '</div>' + o.items.map(mktItem).join('') + '<div style="color:#5b6770;font-size:12px">This parking sits on a parcel that is mostly building, so it is not one of the lots on this map. Found ' + esc(MKASOF) + '.</div></div>');
+        info.open(map, m);
+      });
+      return m;
+    });
   }
 
   function fitVisible() {
@@ -236,6 +265,8 @@
 
       var tog = function (id, layer) { $(id).addEventListener('change', function (e) { layer.setMap(e.target.checked ? map : null); legend(); }); };
       tog('#L_zone', zoneData); tog('#L_ovl', ovlData); tog('#L_dt', dtData);
+      drawMktOff();
+      $('#L_mkt').addEventListener('change', function (e) { mktMarkers.forEach(function (m) { m.setMap(e.target.checked ? map : null); }); });
       $('#L_sat').addEventListener('change', function (e) { map.setMapTypeId(e.target.checked ? 'hybrid' : 'roadmap'); });
       kpis(); render();
       var m = /^#s=(.+)$/.exec(location.hash);
@@ -264,7 +295,8 @@
   function loadPrivate() {
     return Promise.all([
       SB.from('team_files').select('team_id, body').eq('key', MAP_KEY + '/sites').limit(1),
-      SB.from('site_notes').select('*').eq('map_key', MAP_KEY).order('created_at')
+      SB.from('site_notes').select('*').eq('map_key', MAP_KEY).order('created_at'),
+      SB.from('team_files').select('body').eq('key', MAP_KEY + '/parking-market').limit(1)
     ]).then(function (r) {
       if (r[0].error) throw r[0].error;
       var row = (r[0].data || [])[0];
@@ -272,6 +304,8 @@
       TEAM = row.team_id; S = row.body;
       S.forEach(function (s) { byId[s.id] = s; });
       (r[1].data || []).forEach(addNote);
+      var pm = ((r[2] && r[2].data) || [])[0];
+      if (pm && pm.body) { MK = pm.body.sites || {}; MKOFF = pm.body.off || []; MKASOF = pm.body.asof_label || pm.body.asof || ''; }
     });
   }
   function live() {
