@@ -81,7 +81,7 @@
     const c = map.getCenter();
     const h = 'c=' + c.lat().toFixed(5) + ',' + c.lng().toFixed(5) + '&z=' + map.getZoom() + '&l=' + Array.from(on).join(',') +
       '&b=' + map.getMapTypeId() + '&v=' + state.demoVar;
-    history.replaceState(null, '', '#' + h);
+    history.replaceState(null, '', location.pathname + location.search + '#' + h);  // full path: add-on pages use <base>
   }
 
   // ------------------------------------------------------------------ layer panel
