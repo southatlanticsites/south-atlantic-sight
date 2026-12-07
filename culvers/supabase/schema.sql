@@ -287,6 +287,14 @@ create trigger notes_notify after insert on public.notes
 -- Granted explicitly (new Supabase projects may not expose tables automatically).
 -- Row-level security below still decides which rows each person can touch.
 grant usage on schema public to anon, authenticated;
+-- Edge Functions use service_role. Supabase normally grants it table access by default, but this
+-- project was created with automatic API grants off, so grant it explicitly (2026-12-07 fix:
+-- invite-client returned 403 because it could not read profiles).
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
 grant select, insert, update, delete on public.profiles, public.teams, public.team_members, public.pings, public.notes to authenticated;
 grant execute on function public.is_admin(), public.my_team_ids(), public.can_see_team(uuid) to authenticated;
 
