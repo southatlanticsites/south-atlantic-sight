@@ -1412,6 +1412,7 @@
       if (def.elev) H[def.id].identify = (lat, lng) => [{ local: () => elevationAt(lat, lng) }];
       else if (def.type === 'grid') H[def.id] = makeGridLayer(def);
     });
+    Object.assign(H, window.SIGHT_HANDLERS || {});  // layers an add-on page brings (e.g. a team's private territory)
     buildLayerPanel();
     renderListings(); renderNews(); loadNews();
 

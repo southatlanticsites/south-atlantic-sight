@@ -35,6 +35,7 @@
     S.sb = window.supabase.createClient(CC.supabaseUrl, CC.supabaseAnonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' }
     });
+    window.SIGHT_SB = S.sb;  // add-on layers read team-only data through the signed-in client
     if (linkError) gateMsg(linkError.replace(/\+/g, ' ') + '. Ask South Atlantic Sites for a new link, or use "Forgot your password?".', true);
 
     const { data } = await S.sb.auth.getSession();
@@ -117,7 +118,7 @@
     document.addEventListener('sight:ready', mapReady);
     if (openPingId) history.replaceState(null, '', MAP_URL + startHash.replace(/&?p=[^&]*/, ''));
     const s = document.createElement('script');
-    s.src = 'js/app.js?v=19';
+    s.src = 'js/app.js?v=20';
     document.body.appendChild(s);
   }
 
