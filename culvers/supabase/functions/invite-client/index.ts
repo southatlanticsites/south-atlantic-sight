@@ -11,6 +11,7 @@ const BASE = "https://southatlanticsites.github.io/south-atlantic-sight/";
 const MAPS: Record<string, string> = {
   "culvers": BASE + "culvers/",
   "carolina-cuppa": BASE + "scooters/carolina-cuppa/",
+  "west-triad": BASE + "scooters/west-triad/",
   "parkway-raleigh": BASE + "parkway-raleigh/",
 };
 const cors = {
