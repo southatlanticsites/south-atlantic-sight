@@ -224,8 +224,7 @@
     const BASE = 'https://southatlanticsites.github.io/south-atlantic-sight-parcels/', CELL = 0.01;   // data repo, rebuilt quarterly by scripts/build_parcels.py
     let idx = null, idxP = null, visible = false, mt = null;
     const cos = {};
-    const TEST = /[?&]hp=1\b/.test(location.search);   // hosted copy is switched on with ?hp=1 until it has been checked
-    const getIndex = () => idxP || (idxP = (TEST ? fetch(BASE + 'index.json') : Promise.reject(0)).then(r => r.json()).then(a => { idx = a; return a; }).catch(() => { idx = []; return idx; }));
+    const getIndex = () => idxP || (idxP = fetch(BASE + 'index.json').then(r => r.json()).then(a => { idx = a; return a; }).catch(() => { idx = []; return idx; }));
     const hostedNames = () => (idx || []).map(c => c.county);
     const inBox = (b, lng, lat, pad) => lng >= b[0] - pad && lng <= b[2] + pad && lat >= b[1] - pad && lat <= b[3] + pad;
     const hitBox = (b, w, s, e, n) => !(e < b[0] || w > b[2] || n < b[1] || s > b[3]);
