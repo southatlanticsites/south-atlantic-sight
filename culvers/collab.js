@@ -379,7 +379,7 @@
       '<input name="full_name" placeholder="Full name" required maxlength="80">' +
       '<input name="email" type="email" placeholder="Email" required>' +
       '<input name="company" placeholder="Company (optional)" maxlength="80">' +
-      '<select name="team_id" required><option value="">Team…</option>' + teamOpts + '</select>' +
+      '<select name="team_id" required><option value="">Team…</option><option value="__broker">SAS broker (no team; sees map, listings, territories)</option>' + teamOpts + '</select>' +
       '<button class="gold" type="submit">Send invitation</button><span class="pg-msg" role="status"></span></form>' +
       '<p class="fineprint">They get an email from South Atlantic Sites with a link to set their password. If they already have an account, they are just added to the team.</p></div>' +
       '<div class="sec"><h3>New team (one per franchise group)</h3><form id="ad-team" class="adform row">' +
@@ -399,7 +399,7 @@
       e.preventDefault();
       const msg = inv.querySelector('.pg-msg'), f = new FormData(inv);
       msg.textContent = 'Sending…';
-      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'invite', map: MAP_KEY, full_name: f.get('full_name'), email: f.get('email'), company: f.get('company'), team_id: f.get('team_id') } });
+      const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'invite', map: MAP_KEY, full_name: f.get('full_name'), email: f.get('email'), company: f.get('company'), team_id: f.get('team_id') === '__broker' ? '' : f.get('team_id'), role: f.get('team_id') === '__broker' ? 'broker' : undefined } });
       if (error || !data || data.error) { msg.textContent = (data && data.error) || await fnError(error); return; }
       msg.textContent = data.sent === 'invite' ? 'Invitation sent.' : data.sent === 'reset' ? 'They already had an account; added to ' + data.team + ' and emailed a new set-password link.' : 'Added to ' + data.team + '.';
       inv.reset(); reloadPeople();
