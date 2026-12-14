@@ -328,8 +328,7 @@
           if (!q) continue;
           const sm = /^(\d{4})-(\d{2})$/.exec(q[9] || '');
           const a = { parno: q[0], ownname: q[1], siteadd: q[2], scity: q[3], mailadd: q[4], gisacres: q[5], parval: q[6], landval: q[7], improvval: q[8],
-            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county,
-            transfdate: m.stateCopy ? Date.parse(m.stateCopy) : null };
+            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county, transfdate: null };
           return { a: a, rings: rings, built: m.built, stateCopy: m.stateCopy };
         }
       }
@@ -340,8 +339,7 @@
       const h = await hostedAt(lat, lng);
       if (h) {
         drawParcel({ rings: h.rings });
-        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">Parcel lines and details come from NC OneMap, copied to this map on ' + esc(h.built) +
-          (h.stateCopy ? ' (the state\'s copy of this county was dated ' + esc(h.stateCopy) + ')' : '') + '. Counties send updates to the state about quarterly, so recent sales and lot splits can lag. Not a survey.</p>' }];
+        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">Parcel lines and details come from NC OneMap, copied to this map on ' + esc(h.built) + '. Counties send updates to the state about quarterly, so recent sales and lot splits can lag. Not a survey.</p>' }];
       }
       try {
         const d = await arc(def.url + '/1/query', { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects',
