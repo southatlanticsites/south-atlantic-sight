@@ -156,7 +156,9 @@
     S.pings.forEach(drawMarker);
     renderList();
     if (S.me.is_admin) renderAdmin();
-    if (!myTeams().length && !S.me.is_admin) {
+    if (S.me.is_broker && !S.me.is_admin) {
+      $('#tab-pings').innerHTML = '<p class="empty">Client pings and notes are private to each team, so they are not shown here. The map, listings and development territories are.</p>';
+    } else if (!myTeams().length && !S.me.is_admin) {
       $('#tab-pings').innerHTML = '<p class="empty">Your account isn\'t on a team yet, so pinging is off. South Atlantic Sites will add you shortly; the map works in the meantime.</p>';
     }
     subscribe();

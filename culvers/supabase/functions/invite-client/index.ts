@@ -57,6 +57,21 @@ Deno.serve(async (req) => {
     return error ? reply(400, { error: error.message }) : reply(200, { ok: true, sent: "reset" });
   }
 
+  // SAS brokers: no team; a login on the firm's domain is treated as a broker by the database
+  if (body.role === "broker") {
+    if (!email.endsWith("@southatlanticsites.com")) return reply(400, { error: "Brokers need a southatlanticsites.com email." });
+    if (existing) {
+      await admin.from("profiles").update({ is_broker: true }).eq("id", existing.id).eq("is_admin", false);
+      const { error } = await admin.auth.resetPasswordForEmail(email, { redirectTo: MAP_URL });
+      return error ? reply(400, { error: error.message }) : reply(200, { ok: true, sent: "reset", team: "SAS brokers" });
+    }
+    const { error } = await admin.auth.admin.inviteUserByEmail(email, {
+      data: { full_name: String(body.full_name ?? "").trim(), company: "South Atlantic Sites" },
+      redirectTo: MAP_URL,
+    });
+    return error ? reply(400, { error: error.message }) : reply(200, { ok: true, sent: "invite", team: "SAS brokers" });
+  }
+
   const teamId = String(body.team_id ?? "");
   const { data: team } = await admin.from("teams").select("id, name").eq("id", teamId).maybeSingle();
   if (!team) return reply(400, { error: "Pick a team first." });
