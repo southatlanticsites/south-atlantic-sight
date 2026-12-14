@@ -235,7 +235,11 @@
     }));
     function county(c) {
       const o = cos[c.dir] || (cos[c.dir] = { cells: {}, meta: null, metaP: null });
-      o.metaP = o.metaP || fetch(BASE + c.dir + '/meta.json').then(r => r.json()).then(m => { o.meta = m; o.has = new Set(m.cells); return m; }).catch(() => { o.metaP = null; return null; });
+      o.metaP = o.metaP || fetch(BASE + c.dir + '/meta.json').then(r => r.json()).then(async m => {
+        o.has = new Set(m.cells);
+        o.big = m.big ? await fetch(BASE + c.dir + '/big.json').then(r => r.json()).catch(() => []) : [];
+        o.meta = m; return m;
+      }).catch(() => { o.metaP = null; return null; });
       return o;
     }
     const cellG = (c, o, k) => o.cells[k] || (o.cells[k] = fetch(BASE + c.dir + '/g/' + k + '.json').then(r => r.json()).catch(() => { delete o.cells[k]; return []; }));
@@ -266,7 +270,7 @@
           if (!m) return [];
           const keys = [];
           for (let i = Math.floor(w / CELL); i <= Math.floor(e / CELL); i++) for (let j = Math.floor(s / CELL); j <= Math.floor(n / CELL); j++) if (o.has.has(i + '_' + j)) keys.push(i + '_' + j);
-          return Promise.all(keys.map(k => cellG(c, o, k)));
+          return Promise.all(keys.map(k => cellG(c, o, k))).then(sets => sets.concat([o.big.filter(b => hitBox(b[3], w, s, e, n))]));
         }));
       });
       const sets = (await Promise.all(jobs)).flat();
@@ -316,8 +320,8 @@
         const o = county(c), m = await o.metaP;
         if (!m) continue;
         const k = Math.floor(lng / CELL) + '_' + Math.floor(lat / CELL);
-        if (!o.has.has(k)) continue;
-        for (const en of await cellG(c, o, k)) {
+        const here = (o.has.has(k) ? await cellG(c, o, k) : []).concat(o.big.filter(b => inBox(b[3], lng, lat, 0)));
+        for (const en of here) {
           const rings = en[0].map(decodeLL);
           if (!inRings(lng, lat, rings)) continue;
           const rows = await fetch(BASE + c.dir + '/a/' + en[1] + '.json').then(r => r.json());

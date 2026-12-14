@@ -8,6 +8,7 @@ Layout per county (cell = 0.01 degree square):
                    cell it touches, so no false lines are drawn at cell edges)
   a/<i>_<j>.json   details for the parcels whose centre is in that cell, same order as the row number:
                    [parcel id, owner, site address, site city, owner mailing, acres, assessed, land, building, last sale (YYYY-MM), use, year built]
+  big.json         the few very large tracts (lakes, forests), stored once: [rings, home, idx, [west, south, east, north]]
   meta.json        county, bounds, cells, uses, source dates, parcel count
 data/parcels/index.json lists the counties built, with bounds.
 
@@ -29,6 +30,7 @@ CELL = 0.01
 PREC = 1e5
 SIMPLIFY = 0.000004          # about 0.45 m; below what a screen can show at the deepest zoom
 PAGE = 5000
+BIG_CELLS = 25
 
 # Wilmington, Triangle, Triad and Fayetteville areas (Mike, 2026-12-14). Add a county here to host it too.
 COUNTIES = [
@@ -66,7 +68,8 @@ def fetch_county(name):
             return json.load(open(fn))['features']
         r = get({'where': where, 'outFields': FIELDS, 'outSR': 4326, 'geometryPrecision': 6, 'resultOffset': n * PAGE,
                  'resultRecordCount': PAGE, 'orderByFields': 'objectid', 'f': 'geojson'})
-        json.dump(r, open(fn, 'w'))
+        json.dump(r, open(fn + '.tmp', 'w'))
+        os.replace(fn + '.tmp', fn)          # never leave a half-written page behind if the run is stopped
         return r['features']
     pages = math.ceil(total / PAGE)
     feats = []
@@ -105,6 +108,7 @@ def ym(ms, txt):
 def build(name, feats):
     uses, use_ix = [], {}
     cells_g, cells_a = {}, {}
+    big, dropped = [], 0
     rows_n = 0
     bnds = [180, 90, -180, -90]
     newest = 0
@@ -116,7 +120,10 @@ def build(name, feats):
             geom = shape(g)
             if geom.is_empty:
                 continue
-            geom = geom.simplify(SIMPLIFY, preserve_topology=True)
+            # Very large tracts (lakes, forests, farms) are stored once per cell they touch, so they get a coarser outline.
+            ext = max(geom.bounds[2] - geom.bounds[0], geom.bounds[3] - geom.bounds[1])
+            tol = SIMPLIFY if ext < 0.02 else min(0.00006, max(SIMPLIFY, ext * 0.0003))
+            geom = geom.simplify(tol, preserve_topology=True)
             if geom.is_empty:
                 continue
         except Exception:
@@ -129,6 +136,9 @@ def build(name, feats):
             for h in pg.interiors:
                 rings.append(enc(h.coords))
         x0, y0, x1, y1 = geom.bounds
+        if max(x1 - x0, y1 - y0) > 0.15 and not clean(p.get('ownname')) and not (isinstance(p.get('parval'), (int, float)) and p['parval'] > 0):
+            dropped += 1          # a no-data placeholder shape the size of a county, not a parcel
+            continue
         bnds = [min(bnds[0], x0), min(bnds[1], y0), max(bnds[2], x1), max(bnds[3], y1)]
         c = geom.representative_point()
         home = '%d_%d' % (math.floor(c.x / CELL), math.floor(c.y / CELL))
@@ -148,6 +158,11 @@ def build(name, feats):
         t = p.get('transfdate')
         if isinstance(t, (int, float)):
             newest = max(newest, t)
+        nx, ny = math.floor(x1 / CELL) - math.floor(x0 / CELL) + 1, math.floor(y1 / CELL) - math.floor(y0 / CELL) + 1
+        if nx * ny > BIG_CELLS:     # lakes, forests, big farms: kept once in big.json instead of copied into every cell
+            big.append([rings, home, idx, [round(x0, 5), round(y0, 5), round(x1, 5), round(y1, 5)]])
+            rows_n += 1
+            continue
         entry = [rings, home, idx]
         for i in range(math.floor(x0 / CELL), math.floor(x1 / CELL) + 1):
             for j in range(math.floor(y0 / CELL), math.floor(y1 / CELL) + 1):
@@ -164,11 +179,12 @@ def build(name, feats):
     for k, v in cells_a.items():
         s = json.dumps(v, separators=(',', ':'), ensure_ascii=False)
         asize += len(s.encode()); open(os.path.join(d, 'a', k + '.json'), 'w').write(s)
-    meta = {'county': name, 'cell': CELL, 'cells': sorted(cells_g), 'bounds': [round(x, 5) for x in bnds], 'uses': uses, 'parcels': rows_n,
+    json.dump(big, open(os.path.join(d, 'big.json'), 'w'), separators=(',', ':'))
+    meta = {'county': name, 'big': len(big), 'cell': CELL, 'cells': sorted(cells_g), 'bounds': [round(x, 5) for x in bnds], 'uses': uses, 'parcels': rows_n,
             'stateCopy': datetime.datetime.fromtimestamp(newest / 1000, datetime.timezone.utc).strftime('%Y-%m-%d') if newest else None,
             'built': datetime.date.today().isoformat()}
     json.dump(meta, open(os.path.join(d, 'meta.json'), 'w'), separators=(',', ':'))
-    print(f'{name}: {rows_n} parcels, {len(cells_g)} cells, outlines {size / 1e6:.1f} MB, details {asize / 1e6:.1f} MB (before gzip)', flush=True)
+    print(f'{name}: {rows_n} parcels, {len(cells_g)} cells, {len(big)} big tracts, {dropped} placeholder dropped, outlines {size / 1e6:.1f} MB, details {asize / 1e6:.1f} MB (before gzip)', flush=True)
     return meta
 
 
@@ -182,10 +198,21 @@ def write_index():
     json.dump(out, open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))
 
 
+FORCE = '--force' in sys.argv
+
+
+def built_today(name):
+    fn = os.path.join(OUT, name.lower().replace(' ', '_'), 'meta.json')
+    return os.path.exists(fn) and json.load(open(fn)).get('built') == datetime.date.today().isoformat()
+
+
 def main(names):
     os.makedirs(OUT, exist_ok=True)
     failed = []
     for n in names:
+        if not FORCE and built_today(n):
+            print(f'{n}: already built today, skipping', flush=True)
+            continue
         try:
             feats, _ = fetch_county(n)
             build(n, feats)
@@ -200,5 +227,5 @@ def main(names):
 
 
 if __name__ == '__main__':
-    args = sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != '--force']
     main(COUNTIES if args == ['--regions'] else args)
