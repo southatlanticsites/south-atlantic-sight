@@ -12,7 +12,7 @@ const MAPS: Record<string, string> = {
   "culvers": BASE + "culvers/",
   "carolina-cuppa": BASE + "scooters/carolina-cuppa/",
   "west-triad": BASE + "scooters/west-triad/",
-  "hub": BASE + "map/",
+  "hub": BASE,
   "primrose-raleigh": BASE + "primrose/raleigh/",
   "parkway-raleigh": BASE + "parkway-raleigh/",
 };
