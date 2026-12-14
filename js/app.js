@@ -197,7 +197,8 @@
         const common = { bbox: box.join(','), bboxSR: 3857, imageSR: 3857, size: w + ',' + h, f: 'image' };
         const url = def.type === 'image'
           ? base + '/exportImage?' + qs(Object.assign(common, def.png ? { format: 'png32', transparent: true } : { format: 'jpgpng' }))
-          : base + '/export?' + qs(Object.assign(common, { format: 'png32', transparent: true, dpi: dpi, layers: 'show:' + s.p.layers.join(',') }));
+          : base + '/export?' + qs(Object.assign(common, { format: 'png32', transparent: true, dpi: dpi, layers: 'show:' + s.p.layers.join(',') },
+            typeof def.layerDefs === 'function' && def.layerDefs() ? { layerDefs: def.layerDefs() } : {}));
         const seq = ++s.seq, img = new Image();
         img.onload = () => {
           if (seq !== s.seq || !visible) return;
@@ -208,12 +209,163 @@
           restack(def);
           if (rowEls[def.id].querySelector('.state').classList.contains('warn')) rowState(def.id, '');
         };
-        img.onerror = () => { if (seq === s.seq) rowState(def.id, 'The source for this layer is not responding right now.', 'warn'); };
+        img.onerror = () => { if (seq === s.seq) rowState(def.id, def.failMsg ? def.failMsg() : 'The source for this layer is not responding right now.', 'warn'); };
         img.src = url;
       });
     }
     imageStack.push({ def: def, overlays: () => parts.filter(s => s.ov).map(s => s.ov) });
     return { show() { visible = true; refresh(); }, hide() { visible = false; clear(); }, refresh: refresh };
+  }
+
+
+  // ------------------------------------------------------------------ parcels: our own copy where we have it, NC OneMap live elsewhere
+  // data/parcels/index.json lists the counties built by scripts/build_parcels.py. A hosted county keeps working when the state server is down.
+  function makeParcelLayer(def) {
+    const BASE = 'data/parcels/', CELL = 0.01;
+    let idx = null, idxP = null, visible = false, mt = null;
+    const cos = {};
+    const TEST = /[?&]hp=1\b/.test(location.search);   // hosted copy is switched on with ?hp=1 until it has been checked
+    const getIndex = () => idxP || (idxP = (TEST ? fetch(BASE + 'index.json') : Promise.reject(0)).then(r => r.json()).then(a => { idx = a; return a; }).catch(() => { idx = []; return idx; }));
+    const hostedNames = () => (idx || []).map(c => c.county);
+    const inBox = (b, lng, lat, pad) => lng >= b[0] - pad && lng <= b[2] + pad && lat >= b[1] - pad && lat <= b[3] + pad;
+    const hitBox = (b, w, s, e, n) => !(e < b[0] || w > b[2] || n < b[1] || s > b[3]);
+    const live = makeImageLayer(Object.assign({}, def, {
+      layerDefs: () => idx && idx.length ? '1:cntyname NOT IN (' + idx.map(c => "'" + c.county.replace(/'/g, "''") + "'").join(',') + ')' : null,
+      failMsg: () => hostedNames().length ? 'The state parcel service is not responding right now. Parcels still show in ' + hostedNames().join(', ') + '.' : 'The source for this layer is not responding right now.'
+    }));
+    function county(c) {
+      const o = cos[c.dir] || (cos[c.dir] = { cells: {}, meta: null, metaP: null });
+      o.metaP = o.metaP || fetch(BASE + c.dir + '/meta.json').then(r => r.json()).then(m => { o.meta = m; o.has = new Set(m.cells); return m; }).catch(() => { o.metaP = null; return null; });
+      return o;
+    }
+    const cellG = (c, o, k) => o.cells[k] || (o.cells[k] = fetch(BASE + c.dir + '/g/' + k + '.json').then(r => r.json()).catch(() => { delete o.cells[k]; return []; }));
+    // outline strings are encoded at 1e-5 degrees
+    function decodeLL(str) {
+      const out = []; let i = 0, lat = 0, lng = 0;
+      while (i < str.length) {
+        for (let k = 0; k < 2; k++) {
+          let b, sh = 0, r = 0;
+          do { b = str.charCodeAt(i++) - 63; r |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20);
+          const d = (r & 1) ? ~(r >> 1) : (r >> 1);
+          if (k === 0) lat += d; else lng += d;
+        }
+        out.push([lng / 1e5, lat / 1e5]);
+      }
+      return out;
+    }
+    const lngOf = x => x / 256 * 360 - 180, latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 256))) * 180 / Math.PI;
+    async function paint(cv, x, y, z) {
+      if (z < (def.minZoom || 14)) return;
+      await getIndex();
+      const sc = Math.pow(2, z), pad = 2 / sc;
+      const w = lngOf(x * 256 / sc - pad), e = lngOf((x + 1) * 256 / sc + pad), n = latOf(y * 256 / sc - pad), s = latOf((y + 1) * 256 / sc + pad);
+      const jobs = [];
+      idx.filter(c => hitBox(c.bounds, w, s, e, n)).forEach(c => {
+        const o = county(c);
+        jobs.push(o.metaP.then(m => {
+          if (!m) return [];
+          const keys = [];
+          for (let i = Math.floor(w / CELL); i <= Math.floor(e / CELL); i++) for (let j = Math.floor(s / CELL); j <= Math.floor(n / CELL); j++) if (o.has.has(i + '_' + j)) keys.push(i + '_' + j);
+          return Promise.all(keys.map(k => cellG(c, o, k)));
+        }));
+      });
+      const sets = (await Promise.all(jobs)).flat();
+      if (!visible || !sets.length) return;
+      const r = cv.width / 256, ctx = cv.getContext('2d'), seen = new Set();
+      ctx.scale(r, r); ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#E6399B'; ctx.globalAlpha = 0.95; ctx.lineWidth = z >= 17 ? 1.4 : z >= 16 ? 1.1 : z >= 15 ? 0.9 : 0.7;
+      ctx.beginPath();
+      sets.forEach(list => list.forEach(en => {
+        const key = en[1] + '/' + en[2];
+        if (seen.has(key)) return;
+        seen.add(key);
+        en[0].forEach(str => {
+          let i = 0, lat = 0, lng = 0, first = true;
+          while (i < str.length) {
+            for (let k = 0; k < 2; k++) {
+              let b, sh = 0, rr = 0;
+              do { b = str.charCodeAt(i++) - 63; rr |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20);
+              const d = (rr & 1) ? ~(rr >> 1) : (rr >> 1);
+              if (k === 0) lat += d; else lng += d;
+            }
+            const la = lat / 1e5, ln = lng / 1e5, sn = Math.sin(la * Math.PI / 180);
+            const px = ((ln + 180) / 360 * 256) * sc - x * 256, py = ((0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * 256) * sc - y * 256;
+            if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        });
+      }));
+      ctx.stroke();
+    }
+    function Tiles() { this.tileSize = new google.maps.Size(256, 256); }
+    Tiles.prototype.getTile = function (coord, z, doc) {
+      const cv = doc.createElement('canvas'), r = Math.min(2, Math.ceil(window.devicePixelRatio || 1));
+      cv.width = cv.height = 256 * r; cv.style.width = cv.style.height = '256px';
+      const n = Math.pow(2, z), x = ((coord.x % n) + n) % n;
+      paint(cv, x, coord.y, z).catch(() => {});
+      return cv;
+    };
+    Tiles.prototype.releaseTile = function () {};
+    const inRings = (lng, lat, rings) => {
+      let inside = false;
+      rings.forEach(q => { for (let i = 0, j = q.length - 1; i < q.length; j = i++) { if ((q[i][1] > lat) !== (q[j][1] > lat) && lng < (q[j][0] - q[i][0]) * (lat - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) inside = !inside; } });
+      return inside;
+    };
+    async function hostedAt(lat, lng) {
+      for (const c of (idx || []).filter(c => inBox(c.bounds, lng, lat, 0))) {
+        const o = county(c), m = await o.metaP;
+        if (!m) continue;
+        const k = Math.floor(lng / CELL) + '_' + Math.floor(lat / CELL);
+        if (!o.has.has(k)) continue;
+        for (const en of await cellG(c, o, k)) {
+          const rings = en[0].map(decodeLL);
+          if (!inRings(lng, lat, rings)) continue;
+          const rows = await fetch(BASE + c.dir + '/a/' + en[1] + '.json').then(r => r.json());
+          const q = rows[en[2]];
+          if (!q) continue;
+          const sm = /^(\d{4})-(\d{2})$/.exec(q[9] || '');
+          const a = { parno: q[0], ownname: q[1], siteadd: q[2], scity: q[3], mailadd: q[4], gisacres: q[5], parval: q[6], landval: q[7], improvval: q[8],
+            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county,
+            transfdate: m.stateCopy ? Date.parse(m.stateCopy) : null };
+          return { a: a, rings: rings, built: m.built, stateCopy: m.stateCopy };
+        }
+      }
+      return null;
+    }
+    async function identifyAt(lat, lng) {
+      await getIndex();
+      const h = await hostedAt(lat, lng);
+      if (h) {
+        drawParcel({ rings: h.rings });
+        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">Parcel lines and details come from NC OneMap, copied to this map on ' + esc(h.built) +
+          (h.stateCopy ? ' (the state\'s copy of this county was dated ' + esc(h.stateCopy) + ')' : '') + '. Counties send updates to the state about quarterly, so recent sales and lot splits can lag. Not a survey.</p>' }];
+      }
+      try {
+        const d = await arc(def.url + '/1/query', { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects',
+          outFields: '*', returnGeometry: true, outSR: 4326, geometryPrecision: 6, resultRecordCount: 3 });
+        const f = (d.features || [])[0];
+        if (!f) return [];
+        drawParcel(f.geometry);
+        return [{ title: 'Parcel', html: parcelHtml(f.attributes) }];
+      } catch (e) {
+        if ((idx || []).some(c => inBox(c.bounds, lng, lat, 0))) return [];   // probably a street inside a hosted county, and the state server is down
+        throw e;
+      }
+    }
+    return {
+      show() {
+        visible = true;
+        getIndex().then(() => {
+          if (!visible) return;
+          if (!mt) mt = new Tiles();
+          if (map.overlayMapTypes.getArray().indexOf(mt) < 0) map.overlayMapTypes.push(mt);
+          live.show();
+        });
+      },
+      hide() { visible = false; live.hide(); const i = mt ? map.overlayMapTypes.getArray().indexOf(mt) : -1; if (i >= 0) map.overlayMapTypes.removeAt(i); },
+      refresh() { if (idx) live.refresh(); },
+      identify(lat, lng) { return [{ kind: 'parcel', local: () => identifyAt(lat, lng) }]; }
+    };
   }
 
   // ------------------------------------------------------------------ browser-drawn feature layers
@@ -1407,7 +1559,8 @@
     $('#t-base').textContent = map.getMapTypeId() === 'hybrid' ? 'Street map' : 'Satellite';
 
     LAYERS.forEach(def => {
-      if (def.type === 'arcgis' || def.type === 'image') H[def.id] = makeImageLayer(def);
+      if (def.id === 'parcels') H[def.id] = makeParcelLayer(def);
+      else if (def.type === 'arcgis' || def.type === 'image') H[def.id] = makeImageLayer(def);
       else if (def.type === 'features') H[def.id] = makeFeatureLayer(def);
       if (def.elev) H[def.id].identify = (lat, lng) => [{ local: () => elevationAt(lat, lng) }];
       else if (def.type === 'grid') H[def.id] = makeGridLayer(def);

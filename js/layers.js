@@ -24,8 +24,7 @@
       note: 'Current SAS listings with flyers.' },
     { id: 'parcels', group: 'Property', name: 'Parcels', type: 'arcgis', swatch: 'line:#E6399B',
       url: NC1 + 'NC1Map_Parcels/MapServer', layers: [1], minZoom: 14, opacity: 0.95,
-      note: 'NC OneMap statewide parcels, compiled from all 100 counties. Zoom in to see lines; click a parcel for details. County update dates vary.',
-      identify: [{ layer: 1, title: 'Parcel', geometry: true, tol: 1, kind: 'parcel' }] },
+      note: 'NC OneMap statewide parcels, compiled from all 100 counties. Zoom in to see lines; click a parcel for details. Counties send updates to the state about quarterly. Where this map keeps its own copy of the county (the Wilmington, Triangle, Triad and Fayetteville areas) parcels also keep working when the state server is down; elsewhere they come live from NC OneMap.' },
 
     // ---------- Market
     { id: 'demographics', group: 'Market', name: 'Demographics', type: 'custom', swatch: '#3F7CAC',
