@@ -130,6 +130,8 @@
     window.SIGHT_HOOKS = [onSpot];
     document.addEventListener('sight:ready', mapReady);
     if (openPingId) history.replaceState(null, '', MAP_URL + startHash.replace(/&?p=[^&]*/, ''));
+    // the one-link page (map/hub.js) sets up layers for this person before the map loads
+    if (window.SIGHT_BEFORE_APP) { try { await window.SIGHT_BEFORE_APP(S); } catch (e) { console.error('hub', e); } }
     const s = document.createElement('script');
     s.src = 'js/app.js?v=20';
     document.body.appendChild(s);
