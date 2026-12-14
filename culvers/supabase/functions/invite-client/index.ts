@@ -7,7 +7,7 @@
 // Supabase provides SUPABASE_URL and the project's secret key(s) automatically.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const BASE = "https://southatlanticsites.github.io/south-atlantic-sight/";
+const BASE = "https://map.southatlanticsites.com/";
 const MAPS: Record<string, string> = {
   "culvers": BASE + "culvers/",
   "carolina-cuppa": BASE + "scooters/carolina-cuppa/",
