@@ -146,6 +146,11 @@
     ]);
     (p.data || []).forEach(x => S.pings.set(x.id, x));
     (n.data || []).forEach(x => S.notes.set(x.id, x));
+    // on a team's own page (window.CC_TEAM names it), admins start filtered to that team
+    if (window.CC_TEAM && S.me.is_admin) {
+      const t = S.teams.find(x => x.name.toLowerCase().includes(String(window.CC_TEAM).toLowerCase()));
+      if (t) S.filterTeam = t.id;
+    }
     S.pings.forEach(drawMarker);
     renderList();
     if (S.me.is_admin) renderAdmin();
@@ -172,8 +177,11 @@
   }
 
   // ------------------------------------------------------------------ markers
+  // a ping shows on the map only when it passes the Pings tab's team and status filters
+  const shown = p => (!S.filterTeam || p.team_id === S.filterTeam) && (!S.filterStatus || p.status === S.filterStatus);
   function drawMarker(p) {
     dropMarker(p.id);
+    if (!shown(p)) return;
     const M = window.SIGHT.HtmlMarker;
     const m = new M({ lat: p.lat, lng: p.lng }, 'mk-ping st-' + p.status, '', () => openPing(p.id, false),
       (p.label || 'Pinged site') + ' (' + STATUS[p.status] + ')');
@@ -346,8 +354,8 @@
         : '<p class="empty">' + (S.pings.size ? 'No pings match these filters.' : 'No pings yet. Click a site on the map and press "Ping this site".') + '</p>');
     pane.querySelectorAll('.plist button').forEach(b => b.addEventListener('click', () => openPing(b.dataset.id, false)));
     const ft = pane.querySelector('#pl-team'), fs = pane.querySelector('#pl-status');
-    if (ft) ft.addEventListener('change', e => { S.filterTeam = e.target.value; renderList(); });
-    fs.addEventListener('change', e => { S.filterStatus = e.target.value; renderList(); });
+    if (ft) ft.addEventListener('change', e => { S.filterTeam = e.target.value; S.pings.forEach(drawMarker); renderList(); });
+    fs.addEventListener('change', e => { S.filterStatus = e.target.value; S.pings.forEach(drawMarker); renderList(); });
   }
 
   // ------------------------------------------------------------------ Admin tab (South Atlantic Sites only)
