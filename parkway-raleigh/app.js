@@ -341,12 +341,15 @@
   // ---- sign-in ----
   var startHash = location.hash, hp = new URLSearchParams(startHash.replace(/^#/, ''));
   var linkType = hp.get('type'), linkError = hp.get('error_description');
+  // Emailed links carry a one-time token_hash that is used only when the person clicks "Set password",
+  // so company email scanners that open links can't use it up first (see Supabase email templates).
+  var tokenHash = hp.get('token_hash'), pendingOtp = null;
   function gateMsg(t, bad) { var m = $('#gate-msg'); m.textContent = t || ''; m.className = bad ? 'bad' : ''; }
   function showForm(id) { ['#f-login', '#f-setpw'].forEach(function (f) { $(f).hidden = f !== id; }); }
   function setPwForm(kind, user) {
     showForm('#f-setpw');
     $('#setpw-intro').textContent = kind === 'recovery' ? 'Choose a new password.' : 'Welcome! Set your name and a password to finish setting up your account.';
-    $('#sp-name').value = (user.user_metadata && user.user_metadata.full_name) || '';
+    $('#sp-name').value = (user && user.user_metadata && user.user_metadata.full_name) || '';
   }
   var started = false;
   function start(user) {
@@ -383,7 +386,13 @@
     var name = $('#sp-name').value.trim(), p1 = $('#sp-pass').value, p2 = $('#sp-pass2').value;
     if (p1 !== p2) { gateMsg('The two passwords don\'t match.', true); return; }
     gateMsg('Saving…');
-    SB.auth.updateUser({ password: p1, data: { full_name: name } }).then(function (r) {
+    var verify = pendingOtp ? SB.auth.verifyOtp(pendingOtp) : Promise.resolve({});
+    verify.then(function (v) {
+      if (v.error) { gateMsg('This link has expired or was already used. Go back to the sign-in page, type your email and click "Forgot your password?" for a new one, or ask South Atlantic Sites to resend it.', true); return null; }
+      pendingOtp = null;
+      return SB.auth.updateUser({ password: p1, data: { full_name: name } });
+    }).then(function (r) {
+      if (!r) return;
       if (r.error) { gateMsg(r.error.message, true); return; }
       SB.auth.getUser().then(function (u) {
         SB.from('profiles').update({ full_name: name }).eq('id', u.data.user.id).then(function () {
@@ -398,7 +407,10 @@
   if (!window.supabase) { gateMsg('The sign-in service did not load. Refresh the page to try again.', true); return; }
   SB = window.supabase.createClient(CC.supabaseUrl, CC.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
   if (linkError) gateMsg(linkError.replace(/\+/g, ' ') + '. Ask South Atlantic Sites for a new link, or use "Forgot your password?".', true);
-  SB.auth.getSession().then(function (r) {
+  if (tokenHash) {
+    pendingOtp = { token_hash: tokenHash, type: linkType === 'recovery' ? 'recovery' : 'invite' };
+    setPwForm(pendingOtp.type, null);
+  } else SB.auth.getSession().then(function (r) {
     var user = r.data.session && r.data.session.user;
     if (!linkError) gateMsg('');
     if (user && (linkType === 'invite' || linkType === 'recovery')) setPwForm(linkType, user);

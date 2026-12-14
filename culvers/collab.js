@@ -16,6 +16,9 @@
   const hashParams = new URLSearchParams(startHash.replace(/^#/, ''));
   const linkType = hashParams.get('type');                       // invite | recovery | magiclink | signup
   const linkError = hashParams.get('error_description');
+  // Emailed links carry a one-time token_hash that is only used when the person clicks "Set password",
+  // so company email scanners that open links can't use it up first (see Supabase email templates).
+  const tokenHash = hashParams.get('token_hash');
   const openPingId = hashParams.get('p');
 
   const S = { sb: null, user: null, me: null, teams: [], members: [], profiles: [], pings: new Map(), notes: new Map(),
@@ -38,6 +41,11 @@
     window.SIGHT_SB = S.sb;  // add-on layers read team-only data through the signed-in client
     if (linkError) gateMsg(linkError.replace(/\+/g, ' ') + '. Ask South Atlantic Sites for a new link, or use "Forgot your password?".', true);
 
+    if (tokenHash) {
+      S.pendingOtp = { token_hash: tokenHash, type: linkType === 'recovery' ? 'recovery' : 'invite' };
+      setPwForm(S.pendingOtp.type);
+      return;
+    }
     const { data } = await S.sb.auth.getSession();
     S.user = data.session && data.session.user;
     if (S.user && (linkType === 'invite' || linkType === 'recovery')) {
@@ -56,7 +64,7 @@
   function setPwForm(kind) {
     showForm('#f-setpw');
     $('#setpw-intro').textContent = kind === 'recovery' ? 'Choose a new password.' : 'Welcome! Set your name and a password to finish setting up your account.';
-    $('#sp-name').value = (S.user.user_metadata && S.user.user_metadata.full_name) || '';
+    $('#sp-name').value = (S.user && S.user.user_metadata && S.user.user_metadata.full_name) || '';
   }
 
   $('#f-login').addEventListener('submit', async e => {
@@ -79,6 +87,11 @@
     const name = $('#sp-name').value.trim(), p1 = $('#sp-pass').value, p2 = $('#sp-pass2').value;
     if (p1 !== p2) { gateMsg('The two passwords don\'t match.', true); return; }
     gateMsg('Saving…');
+    if (S.pendingOtp) {
+      const v = await S.sb.auth.verifyOtp(S.pendingOtp);
+      if (v.error) { gateMsg('This link has expired or was already used. Go back to the sign-in page, type your email and click "Forgot your password?" for a new one, or ask South Atlantic Sites to resend it.', true); return; }
+      S.pendingOtp = null; S.user = v.data.user;
+    }
     const { error } = await S.sb.auth.updateUser({ password: p1, data: { full_name: name } });
     if (error) { gateMsg(error.message, true); return; }
     await S.sb.from('profiles').update({ full_name: name }).eq('id', S.user.id);
