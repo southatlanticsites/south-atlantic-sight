@@ -221,7 +221,7 @@
   // ------------------------------------------------------------------ parcels: our own copy where we have it, NC OneMap live elsewhere
   // data/parcels/index.json lists the counties built by scripts/build_parcels.py. A hosted county keeps working when the state server is down.
   function makeParcelLayer(def) {
-    const BASE = 'https://michaeltwilen.github.io/south-atlantic-sight-parcels/', CELL = 0.01;   // data repo, rebuilt quarterly by scripts/build_parcels.py
+    const BASE = 'https://southatlanticsites.github.io/south-atlantic-sight-parcels/', CELL = 0.01;   // data repo, rebuilt quarterly by scripts/build_parcels.py
     let idx = null, idxP = null, visible = false, mt = null;
     const cos = {};
     const TEST = /[?&]hp=1\b/.test(location.search);   // hosted copy is switched on with ?hp=1 until it has been checked
