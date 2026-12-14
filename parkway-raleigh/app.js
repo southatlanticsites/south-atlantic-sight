@@ -327,7 +327,7 @@
       var f = new FormData(e.target);
       $('#adm-msg').textContent = 'Sending…';
       SB.functions.invoke('invite-client', { body: { action: 'invite', map: MAP_KEY, team_id: TEAM, full_name: f.get('full_name'), email: f.get('email'), company: f.get('company') } }).then(function (r) {
-        if (!r.error) { $('#adm-msg').textContent = r.data && r.data.sent === 'invite' ? 'Invitation sent.' : 'They already had an account; added to ' + (r.data && r.data.team) + '.'; e.target.reset(); return; }
+        if (!r.error) { $('#adm-msg').textContent = r.data && r.data.sent === 'invite' ? 'Invitation sent.' : r.data && r.data.sent === 'reset' ? 'They already had an account, so a new set-password link was emailed.' : 'Added to ' + (r.data && r.data.team) + '.'; e.target.reset(); return; }
         // show the function's own message (e.g. "Only South Atlantic Sites admins can invite people.")
         var ctx = r.error.context;
         Promise.resolve(ctx && ctx.json ? ctx.json().catch(function () { return null; }) : null).then(function (b) {

@@ -389,7 +389,7 @@
       msg.textContent = 'Sending…';
       const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'invite', map: MAP_KEY, full_name: f.get('full_name'), email: f.get('email'), company: f.get('company'), team_id: f.get('team_id') } });
       if (error || !data || data.error) { msg.textContent = (data && data.error) || await fnError(error); return; }
-      msg.textContent = data.sent === 'invite' ? 'Invitation sent.' : 'They already had an account; added to ' + data.team + '.';
+      msg.textContent = data.sent === 'invite' ? 'Invitation sent.' : data.sent === 'reset' ? 'They already had an account; added to ' + data.team + ' and emailed a new set-password link.' : 'Added to ' + data.team + '.';
       inv.reset(); reloadPeople();
     });
     pane.querySelector('#ad-team').addEventListener('submit', async e => {

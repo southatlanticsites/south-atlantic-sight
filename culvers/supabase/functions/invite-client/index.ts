@@ -79,5 +79,11 @@ Deno.serve(async (req) => {
 
   const { error: mErr } = await admin.from("team_members").upsert({ team_id: team.id, user_id: userId }, { onConflict: "team_id,user_id" });
   if (mErr) return reply(400, { error: mErr.message });
+  if (sent === "added") {
+    // already has an account (e.g. their first link expired): email a fresh set-password link to this map
+    const { error } = await admin.auth.resetPasswordForEmail(email, { redirectTo: MAP_URL });
+    if (error) return reply(400, { error: error.message });
+    sent = "reset";
+  }
   return reply(200, { ok: true, sent, team: team.name });
 });
