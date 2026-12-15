@@ -5,6 +5,15 @@ window.SIGHT_BEFORE_APP = async function (S) {
   const sb = S.sb;
   const mine = S.me.is_admin || S.me.is_broker ? [] : S.teams.filter(t => S.members.some(m => m.team_id === t.id && m.user_id === S.me.id));
 
+  // Teams whose map is its own page (not this shared map). A client on such a team goes straight there;
+  // the sign-in carries over because every page is on map.southatlanticsites.com.
+  const OWN_PAGE = { 'Parkway Corporation': 'parkway-raleigh/', 'Primrose - Raleigh': 'primrose/raleigh/' };
+  const pages = [...new Set(mine.map(t => OWN_PAGE[t.name]).filter(Boolean))];
+  if (mine.length && pages.length === 1 && mine.every(t => OWN_PAGE[t.name] === pages[0])) {
+    location.replace(new URL(pages[0], location.origin + '/').href);
+    await new Promise(() => {});  // stop here while the browser moves to that page
+  }
+
   // clients don't get the South Atlantic Sites listings layer; admins and brokers do
   if (!S.me.is_admin && !S.me.is_broker) {
     window.SIGHT_LAYERS = window.SIGHT_LAYERS.filter(l => l.id !== 'listings');
