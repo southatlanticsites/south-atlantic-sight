@@ -88,3 +88,5 @@ ol.notes li.none{color:var(--mist);background:none;border:0;padding:0}
 .req{border:1px solid var(--line);border-radius:8px;padding:10px;margin:0 0 10px;display:grid;gap:6px}
 .req p{margin:0}
 .req .rq-note{background:var(--navy2);color:var(--cream);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit}
+.chip{display:inline-block;background:var(--navy2);border:1px solid var(--line);border-radius:12px;padding:2px 8px;margin:2px 4px 2px 0}
+.chip a{color:var(--cream);text-decoration:none;margin-left:4px}

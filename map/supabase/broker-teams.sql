@@ -10,6 +10,7 @@ alter table public.teams       add column if not exists broker_team boolean not 
 alter table public.team_members add column if not exists expires_at timestamptz;          -- access ends (agreement expiry)
 alter table public.team_members add column if not exists scope_bounds jsonb;              -- [west, south, east, north] the client may see
 alter table public.team_members add column if not exists scope_label text;
+alter table public.team_members add column if not exists scope_geojson jsonb;            -- exact county shapes (Polygon/MultiPolygon) the client may use
 alter table public.team_members add column if not exists agreement_url text;
 alter table public.team_members add column if not exists agreement_signed_on date;
 alter table public.team_members add column if not exists agreement_expires_on date;
@@ -115,10 +116,38 @@ drop policy if exists team_files_admin_territory on public.team_files;
 create policy team_files_admin_territory on public.team_files for select to authenticated
   using (public.is_admin() and key like '%/territory');
 
+-- true when (lng, lat) is inside a GeoJSON Polygon or MultiPolygon (holes respected)
+create or replace function public.point_in_geojson(g jsonb, x float8, y float8) returns boolean
+language plpgsql immutable as $$
+declare
+  polys jsonb; poly jsonb; ring jsonb; i int; j int; n int; inside boolean; hit boolean; a jsonb; b jsonb; r int;
+begin
+  if g ->> 'type' = 'Polygon' then polys := jsonb_build_array(g -> 'coordinates');
+  elsif g ->> 'type' = 'MultiPolygon' then polys := g -> 'coordinates';
+  else return false; end if;
+  for p in 0 .. jsonb_array_length(polys) - 1 loop
+    poly := polys -> p; hit := false;
+    for r in 0 .. jsonb_array_length(poly) - 1 loop
+      ring := poly -> r; n := jsonb_array_length(ring); inside := false; j := n - 1;
+      for i in 0 .. n - 1 loop
+        a := ring -> i; b := ring -> j;
+        if ((a ->> 1)::float8 > y) <> ((b ->> 1)::float8 > y)
+           and x < ((b ->> 0)::float8 - (a ->> 0)::float8) * (y - (a ->> 1)::float8) / ((b ->> 1)::float8 - (a ->> 1)::float8) + (a ->> 0)::float8 then
+          inside := not inside;
+        end if;
+        j := i;
+      end loop;
+      if inside then hit := not hit; end if;   -- even-odd across outer ring and holes
+    end loop;
+    if hit then return true; end if;
+  end loop;
+  return false;
+end $$;
+
 -- ------------------------------------------------------------ pings must stay inside the client's agreed area
 create or replace function public.pings_before_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare sc jsonb;
+declare sc jsonb; gj jsonb;
 begin
   new.created_by := auth.uid();
   new.created_by_name := coalesce((select nullif(full_name, '') from profiles where id = auth.uid()),
@@ -126,10 +155,11 @@ begin
   new.status := 'new';
   new.created_at := now();
   new.updated_at := now();
-  select scope_bounds into sc from team_members
+  select scope_bounds, scope_geojson into sc, gj from team_members
    where team_id = new.team_id and user_id = auth.uid() and (expires_at is null or expires_at > now());
-  if sc is not null and not public.is_admin() and not exists (select 1 from teams t where t.id = new.team_id and t.owner_id = auth.uid()) then
-    if not (new.lng between (sc ->> 0)::float8 and (sc ->> 2)::float8 and new.lat between (sc ->> 1)::float8 and (sc ->> 3)::float8) then
+  if (sc is not null or gj is not null) and not public.is_admin() and not exists (select 1 from teams t where t.id = new.team_id and t.owner_id = auth.uid()) then
+    if not (case when gj is not null then public.point_in_geojson(gj, new.lng, new.lat)
+                 else new.lng between (sc ->> 0)::float8 and (sc ->> 2)::float8 and new.lat between (sc ->> 1)::float8 and (sc ->> 3)::float8 end) then
       raise exception 'That spot is outside the area covered by your agreement with South Atlantic Sites.';
     end if;
   end if;
@@ -217,8 +247,9 @@ create table if not exists public.invite_requests (
   agreement_url        text not null check (agreement_url ~* '^https://'),
   agreement_signed_on  date not null,
   agreement_expires_on date not null,
-  scope_label          text not null check (length(btrim(scope_label)) > 0),
-  scope_bounds         jsonb not null,
+  scope_counties       text[] not null check (array_length(scope_counties, 1) between 1 and 40),   -- county GEOIDs (e.g. 37183 = Wake)
+  scope_label          text not null default '',
+  scope_bounds         jsonb,
   status               text not null default 'pending' check (status in ('pending', 'approved', 'denied', 'cancelled')),
   decision_note        text not null default '',
   decided_at           timestamptz,
@@ -237,7 +268,7 @@ begin
   end if;
   if new.agreement_expires_on <= new.agreement_signed_on then raise exception 'The agreement must expire after it was signed.'; end if;
   if new.agreement_expires_on <= current_date then raise exception 'That agreement has already expired.'; end if;
-  if jsonb_typeof(new.scope_bounds) <> 'array' or jsonb_array_length(new.scope_bounds) <> 4 then raise exception 'The area is missing.'; end if;
+  if exists (select 1 from unnest(new.scope_counties) c where c !~ '^(37|45)[0-9]{3}$') then raise exception 'Unknown county.'; end if;
   new.requested_by := auth.uid();
   new.requester_name := coalesce(nullif(me.full_name, ''), me.email);
   new.requester_email := me.email;
