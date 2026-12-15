@@ -125,6 +125,7 @@
     $('#me-team').textContent = S.me.is_admin ? 'South Atlantic Sites (admin)' : myTeams().map(t => t.name).join(', ');
     $('#me-out').addEventListener('click', () => S.sb.auth.signOut());
     if (S.me.is_admin) $('#tab-admin-btn').hidden = false;
+    else if (runsTeams()) { $('#tab-admin-btn').hidden = false; $('#tab-admin-btn').textContent = 'My teams'; }
 
     // let the main map call us when someone clicks a spot, then load it
     window.SIGHT_HOOKS = [onSpot];
@@ -137,7 +138,8 @@
     document.body.appendChild(s);
   }
 
-  const myTeams = () => S.me.is_admin ? S.teams : S.teams.filter(t => S.members.some(m => m.team_id === t.id && m.user_id === S.me.id));
+  const myTeams = () => S.me.is_admin ? S.teams : S.teams.filter(t => t.owner_id === S.me.id || S.members.some(m => m.team_id === t.id && m.user_id === S.me.id));
+  const runsTeams = () => !!(S.me.is_broker && S.me.broker_teams_enabled && !S.me.broker_suspended);
   const teamName = id => (S.teams.find(t => t.id === id) || {}).name || '';
   const notesFor = id => Array.from(S.notes.values()).filter(n => n.ping_id === id).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
 
@@ -153,10 +155,15 @@
       const t = S.teams.find(x => x.name.toLowerCase().includes(String(window.CC_TEAM).toLowerCase()));
       if (t) S.filterTeam = t.id;
     }
+    await loadRequests();
     S.pings.forEach(drawMarker);
     renderList();
     if (S.me.is_admin) renderAdmin();
-    if (S.me.is_broker && !S.me.is_admin) {
+    else if (runsTeams()) renderBroker();
+    applyScope();
+    if (S.me.is_broker && S.me.broker_suspended) {
+      $('#tab-pings').innerHTML = '<p class="empty">Your team access is paused. Contact South Atlantic Sites.</p>';
+    } else if (S.me.is_broker && !S.me.is_admin && !runsTeams()) {
       $('#tab-pings').innerHTML = '<p class="empty">Client pings and notes are private to each team, so they are not shown here. The map, listings and development territories are.</p>';
     } else if (!myTeams().length && !S.me.is_admin) {
       $('#tab-pings').innerHTML = '<p class="empty">Your account isn\'t on a team yet, so pinging is off. South Atlantic Sites will add you shortly; the map works in the meantime.</p>';
@@ -366,14 +373,16 @@
   async function reloadPeople() {
     const [t, m, p] = await Promise.all([S.sb.from('teams').select('*').order('name'), S.sb.from('team_members').select('*'), S.sb.from('profiles').select('*').order('full_name')]);
     S.teams = t.data || []; S.members = m.data || []; S.profiles = p.data || [];
-    renderAdmin(); renderList();
+    await loadRequests();
+    if (S.me.is_admin) renderAdmin(); else renderBroker();
+    renderList();
   }
 
   function renderAdmin() {
     const pane = $('#tab-admin');
     const person = id => S.profiles.find(p => p.id === id) || { full_name: '?', email: '' };
     const teamOpts = S.teams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
-    pane.innerHTML =
+    pane.innerHTML = adminExtras() +
       '<div class="sec"><h3>Invite a client</h3>' +
       '<form id="ad-invite" class="adform">' +
       '<input name="full_name" placeholder="Full name" required maxlength="80">' +
@@ -394,6 +403,7 @@
           '<button type="button" class="linkish ad-delteam" data-team="' + t.id + '">Delete team</button></div>';
       }).join('');
 
+    adminExtrasWire(pane);
     const inv = pane.querySelector('#ad-invite');
     inv.addEventListener('submit', async e => {
       e.preventDefault();
@@ -426,6 +436,135 @@
       const { error } = await S.sb.from('teams').delete().eq('id', b.dataset.team);
       if (error) alert(error.message); else { Array.from(S.pings.values()).filter(p => p.team_id === b.dataset.team).forEach(p => { S.pings.delete(p.id); dropMarker(p.id); }); reloadPeople(); }
     }));
+  }
+
+  // ------------------------------------------------------------------ broker-run teams
+  S.requests = [];
+  async function loadRequests() {
+    const r = await S.sb.from('invite_requests').select('*').order('created_at', { ascending: false });
+    S.requests = r.data || [];
+  }
+  const fmtDay = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+
+  // a client whose agreement names an area can only move around inside it
+  function applyScope() {
+    if (S.me.is_admin || S.me.is_broker) return;
+    const mine = S.members.filter(m => m.user_id === S.me.id && m.scope_bounds);
+    if (!mine.length || !window.SIGHT) return;
+    let b = mine[0].scope_bounds;
+    mine.slice(1).forEach(m => { b = [Math.min(b[0], m.scope_bounds[0]), Math.min(b[1], m.scope_bounds[1]), Math.max(b[2], m.scope_bounds[2]), Math.max(b[3], m.scope_bounds[3])]; });
+    const box = { west: b[0], south: b[1], east: b[2], north: b[3] };
+    window.SIGHT.map.setOptions({ restriction: { latLngBounds: box, strictBounds: true } });
+    window.SIGHT.map.fitBounds(box);
+    const note = document.createElement('div');
+    note.className = 'scope-note';
+    note.textContent = 'Your map covers: ' + mine.map(m => m.scope_label).filter(Boolean).join('; ') + (mine[0].agreement_expires_on ? ' · access through ' + fmtDay(mine[0].agreement_expires_on) : '');
+    const tabs = $('#tab-pings'); if (tabs) tabs.prepend(note);
+  }
+
+  function renderBroker() {
+    const pane = $('#tab-admin');
+    const person = id => S.profiles.find(p => p.id === id) || { full_name: '?', email: '' };
+    const mineTeams = S.teams.filter(t => t.owner_id === S.me.id);
+    const today = new Date().toISOString().slice(0, 10);
+    const opts = mineTeams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+    pane.innerHTML =
+      '<div class="sec"><h3>New team</h3><form id="bk-team" class="adform row"><input name="name" placeholder="e.g. Smith Franchise Group" required maxlength="80"><button class="gold" type="submit">Add team</button></form>' +
+      '<p class="fineprint">Only you and the clients you add can see a team\'s pings and notes. South Atlantic Sites admins cannot.</p></div>' +
+      (mineTeams.length ? '<div class="sec"><h3>Request client access</h3><form id="bk-req" class="adform">' +
+        '<select name="team_id" required><option value="">Team…</option>' + opts + '</select>' +
+        '<input name="client_name" placeholder="Client full name" required maxlength="120">' +
+        '<input name="client_email" type="email" placeholder="Client email" required>' +
+        '<input name="client_company" placeholder="Client company" maxlength="120">' +
+        '<label class="fineprint">Agreement signed<input name="signed" type="date" required></label>' +
+        '<label class="fineprint">Agreement expires<input name="expires" type="date" required></label>' +
+        '<input name="agreement_url" type="url" placeholder="Link to the signed agreement (Google Drive)" required>' +
+        '<input name="scope_label" placeholder="Area in the agreement (e.g. Wake and Durham counties)" required maxlength="200">' +
+        '<button type="button" class="linkish" id="bk-bounds">Use the area on the map now as the client\'s area</button><span class="fineprint" id="bk-bounds-msg">No area chosen yet.</span>' +
+        '<button class="gold" type="submit">Send to South Atlantic Sites for approval</button><span class="pg-msg" role="status"></span></form>' +
+        '<p class="fineprint">Zoom the map to cover the client\'s agreed area first, then press the area button. Every client needs a signed agreement with an expiration date, and Mike approves each one. Access ends on the expiration date.</p></div>' : '') +
+      (S.requests.length ? '<div class="sec"><h3>Your requests</h3><ul class="people">' + S.requests.map(r => '<li><span><b>' + esc(r.client_name) + '</b><small>' + esc(r.team_name) + ' · ' + esc(r.status) + (r.decision_note ? ' · ' + esc(r.decision_note) : '') + '</small></span>' +
+        (r.status === 'pending' ? '<span><button type="button" class="linkish bk-cancel" data-id="' + r.id + '">Withdraw</button></span>' : '') + '</li>').join('') + '</ul></div>' : '') +
+      mineTeams.map(t => {
+        const ms = S.members.filter(m => m.team_id === t.id);
+        const n = Array.from(S.pings.values()).filter(p => p.team_id === t.id).length;
+        return '<div class="sec team"><h3>' + esc(t.name) + ' <small>' + n + (n === 1 ? ' ping' : ' pings') + '</small></h3>' +
+          (ms.length ? '<ul class="people">' + ms.map(m => { const p = person(m.user_id); const exp = m.agreement_expires_on && m.agreement_expires_on < today;
+            return '<li><span><b>' + esc(p.full_name || '(name not set)') + '</b><small>' + esc(p.email) + ' · ' + esc(m.scope_label || 'no area') + ' · ' + (exp ? 'EXPIRED ' : 'through ') + fmtDay(m.agreement_expires_on) + '</small></span>' +
+              '<span><button type="button" class="linkish bk-remove" data-team="' + t.id + '" data-user="' + m.user_id + '">Remove</button></span></li>'; }).join('') + '</ul>' : '<p class="fineprint">No clients yet.</p>') +
+          '<button type="button" class="linkish bk-delteam" data-team="' + t.id + '">Delete team</button></div>';
+      }).join('');
+
+    pane.querySelector('#bk-team').addEventListener('submit', async e => {
+      e.preventDefault();
+      const { error } = await S.sb.from('teams').insert({ name: new FormData(e.target).get('name').trim() });
+      if (error) alert(error.message); else reloadPeople();
+    });
+    let bounds = null;
+    const bb = pane.querySelector('#bk-bounds');
+    if (bb) bb.addEventListener('click', () => {
+      const b = window.SIGHT && window.SIGHT.map.getBounds();
+      if (!b) return;
+      const sw = b.getSouthWest(), ne = b.getNorthEast();
+      bounds = [+sw.lng().toFixed(4), +sw.lat().toFixed(4), +ne.lng().toFixed(4), +ne.lat().toFixed(4)];
+      pane.querySelector('#bk-bounds-msg').textContent = 'Area set from the current map view.';
+    });
+    const rf = pane.querySelector('#bk-req');
+    if (rf) rf.addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = new FormData(rf), msg = rf.querySelector('.pg-msg');
+      if (!bounds) { msg.textContent = 'Zoom the map to the client\'s area and press the area button first.'; return; }
+      const { error } = await S.sb.from('invite_requests').insert({
+        team_id: f.get('team_id'), client_name: f.get('client_name'), client_email: f.get('client_email'), client_company: f.get('client_company'),
+        agreement_url: f.get('agreement_url'), agreement_signed_on: f.get('signed'), agreement_expires_on: f.get('expires'),
+        scope_label: f.get('scope_label'), scope_bounds: bounds
+      });
+      if (error) { msg.textContent = error.message; return; }
+      reloadPeople();
+    });
+    pane.querySelectorAll('.bk-cancel').forEach(b => b.addEventListener('click', async () => { await S.sb.from('invite_requests').delete().eq('id', b.dataset.id); reloadPeople(); }));
+    pane.querySelectorAll('.bk-remove').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this client from the team? They will no longer see its pings and notes.')) return;
+      await S.sb.from('team_members').delete().eq('team_id', b.dataset.team).eq('user_id', b.dataset.user);
+      reloadPeople();
+    }));
+    pane.querySelectorAll('.bk-delteam').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Delete this team and all its pings and notes? This cannot be undone.')) return;
+      const { error } = await S.sb.from('teams').delete().eq('id', b.dataset.team);
+      if (error) alert(error.message); else reloadPeople();
+    }));
+  }
+
+  // Admin tab extras: approval queue and broker switches
+  function adminExtras() {
+    const pend = S.requests.filter(r => r.status === 'pending');
+    const brokers = S.profiles.filter(p => p.is_broker && !p.is_admin);
+    return '<div class="sec"><h3>Broker access requests' + (pend.length ? ' <small>' + pend.length + ' waiting</small>' : '') + '</h3>' +
+      (pend.length ? pend.map(r => '<div class="req" data-id="' + r.id + '"><p><b>' + esc(r.client_name) + '</b> &lt;' + esc(r.client_email) + '&gt;' + (r.client_company ? ' · ' + esc(r.client_company) : '') + '</p>' +
+        '<p class="fineprint">From ' + esc(r.requester_name) + ' for team ' + esc(r.team_name) + '<br>Signed ' + fmtDay(r.agreement_signed_on) + ' · expires ' + fmtDay(r.agreement_expires_on) + '<br>Area: ' + esc(r.scope_label) + '<br><a href="' + esc(r.agreement_url) + '" target="_blank" rel="noopener">Open the signed agreement</a></p>' +
+        '<input class="rq-note" placeholder="Note (optional)" maxlength="300"><button type="button" class="gold rq-yes">Approve and send invite</button> <button type="button" class="linkish rq-no">Deny</button><span class="pg-msg"></span></div>').join('') : '<p class="fineprint">Nothing waiting.</p>') + '</div>' +
+      '<div class="sec"><h3>Brokers</h3>' + (brokers.length ? '<ul class="people">' + brokers.map(b => '<li><span><b>' + esc(b.full_name || b.email) + '</b><small>' + esc(b.email) + '</small></span>' +
+        '<span><label class="fineprint"><input type="checkbox" class="bk-en" data-u="' + b.id + '"' + (b.broker_teams_enabled ? ' checked' : '') + '> run teams</label> ' +
+        '<label class="fineprint"><input type="checkbox" class="bk-sus" data-u="' + b.id + '"' + (b.broker_suspended ? ' checked' : '') + '> suspended</label></span></li>').join('') + '</ul>' : '<p class="fineprint">No brokers yet.</p>') +
+      '<p class="fineprint">"Run teams" lets a broker create teams and request client access. Suspending cuts a broker off from their teams.</p></div>';
+  }
+  function adminExtrasWire(pane) {
+    pane.querySelectorAll('.req').forEach(el => {
+      const go = async approve => {
+        const msg = el.querySelector('.pg-msg'); msg.textContent = 'Working…';
+        const { data, error } = await S.sb.functions.invoke('invite-client', { body: { action: 'decide', request_id: el.dataset.id, approve: String(approve), note: el.querySelector('.rq-note').value, map: 'hub', email: 'x@x.xx' } });
+        if (error || !data || data.error) { msg.textContent = (data && data.error) || await fnError(error); return; }
+        reloadPeople();
+      };
+      el.querySelector('.rq-yes').addEventListener('click', () => { if (confirm('Approve this client? An invite email goes out now and access ends on the agreement expiration date.')) go(true); });
+      el.querySelector('.rq-no').addEventListener('click', () => go(false));
+    });
+    const flags = async u => {
+      const en = pane.querySelector('.bk-en[data-u="' + u + '"]').checked, su = pane.querySelector('.bk-sus[data-u="' + u + '"]').checked;
+      const { error } = await S.sb.rpc('set_broker_flags', { u: u, suspended: su, teams: en });
+      if (error) alert(error.message); else reloadPeople();
+    };
+    pane.querySelectorAll('.bk-en,.bk-sus').forEach(c => c.addEventListener('change', () => flags(c.dataset.u)));
   }
 
   async function fnError(error) {

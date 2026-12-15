@@ -46,6 +46,43 @@ Deno.serve(async (req) => {
   let body: Record<string, string>;
   try { body = await req.json(); } catch { return reply(400, { error: "Bad request." }); }
   const MAP_URL = MAPS[String(body.map ?? "")] ?? MAPS["culvers"];
+
+  // Mike approves or denies a broker's client-access request (broker teams)
+  if (body.action === "decide") {
+    const { data: rq } = await admin.from("invite_requests").select("*").eq("id", String(body.request_id ?? "")).maybeSingle();
+    if (!rq || rq.status !== "pending") return reply(404, { error: "That request is no longer pending." });
+    const note = String(body.note ?? "").trim().slice(0, 500);
+    if (String(body.approve) !== "true") {
+      await admin.from("invite_requests").update({ status: "denied", decision_note: note, decided_at: new Date().toISOString() }).eq("id", rq.id);
+      return reply(200, { ok: true, status: "denied" });
+    }
+    if (new Date(rq.agreement_expires_on + "T23:59:59Z") <= new Date()) return reply(400, { error: "That agreement has already expired." });
+    const cEmail = String(rq.client_email).toLowerCase();
+    const { data: ex } = await admin.from("profiles").select("id, is_admin, is_broker").eq("email", cEmail).maybeSingle();
+    if (ex && (ex.is_admin || ex.is_broker)) return reply(400, { error: "That email belongs to a SAS login. Clients need their own email." });
+    let uid = ex?.id as string | undefined;
+    let how = "added";
+    if (!uid) {
+      const { data, error } = await admin.auth.admin.inviteUserByEmail(cEmail, {
+        data: { full_name: rq.client_name, company: rq.client_company }, redirectTo: BASE });
+      if (error) return reply(400, { error: error.message });
+      uid = data.user.id; how = "invite";
+      for (let i = 0; i < 10; i++) {
+        const { data: p } = await admin.from("profiles").select("id").eq("id", uid).maybeSingle();
+        if (p) break;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+    const { error: mErr } = await admin.from("team_members").upsert({
+      team_id: rq.team_id, user_id: uid, expires_at: rq.agreement_expires_on + "T23:59:59Z",
+      scope_bounds: rq.scope_bounds, scope_label: rq.scope_label, agreement_url: rq.agreement_url,
+      agreement_signed_on: rq.agreement_signed_on, agreement_expires_on: rq.agreement_expires_on,
+    }, { onConflict: "team_id,user_id" });
+    if (mErr) return reply(400, { error: mErr.message });
+    if (how === "added") await admin.auth.resetPasswordForEmail(cEmail, { redirectTo: BASE });
+    await admin.from("invite_requests").update({ status: "approved", decision_note: note, decided_at: new Date().toISOString() }).eq("id", rq.id);
+    return reply(200, { ok: true, status: "approved", sent: how });
+  }
   const email = String(body.email ?? "").trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reply(400, { error: "That email address doesn't look right." });
 
