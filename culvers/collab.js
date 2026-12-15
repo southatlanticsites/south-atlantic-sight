@@ -442,15 +442,17 @@
   S.requests = [];
   async function loadRequests() {
     const r = await S.sb.from('invite_requests').select('*').order('created_at', { ascending: false });
-    S.requests = r.data || []; await loadCounties();
+    S.requests = r.data || [];
+    await Promise.all([...new Set(S.requests.flatMap(q => (q.scope_areas || []).map(k => k.split(':')[0])))].map(loadArea));
   }
-  let COUNTIES = null;
-  async function loadCounties() {
-    if (COUNTIES) return COUNTIES;
-    try { const r = await fetch('data/counties.geojson'); COUNTIES = (await r.json()).features; } catch (e) { COUNTIES = []; }
-    return COUNTIES;
+  // scope areas: counties, cities/towns, metro areas (MSA) and combined areas (CSA), from data/areas-<type>.geojson
+  const AREA_TYPES = [['county', 'County'], ['place', 'City / town'], ['msa', 'Metro / micro area (MSA)'], ['csa', 'Combined area (CSA)']];
+  const AREAS = {};
+  async function loadArea(t) {
+    if (!AREAS[t]) { try { AREAS[t] = (await (await fetch('data/areas-' + t + '.geojson')).json()).features; } catch (e) { AREAS[t] = []; } }
+    return AREAS[t];
   }
-  const countyName = id => { const f = (COUNTIES || []).find(c => c.properties.id === id); return f ? f.properties.n + ' County, ' + f.properties.s : id; };
+  const areaName = key => { const [t, id] = key.split(':'); const f = (AREAS[t] || []).find(c => c.properties.id === id); return f ? f.properties.n : key; };
   const fmtDay = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 
   // a client whose agreement names an area can only move around inside it
@@ -493,10 +495,11 @@
         '<label class="fineprint">Agreement signed<input name="signed" type="date" required></label>' +
         '<label class="fineprint">Agreement expires<input name="expires" type="date" required></label>' +
         '<input name="agreement_url" type="url" placeholder="Link to the signed agreement (Google Drive)" required>' +
-        '<input id="bk-cty" list="bk-cty-list" placeholder="Add a county covered by the agreement (e.g. Wake County, NC)" autocomplete="off"><datalist id="bk-cty-list"></datalist>' +
+        '<select id="bk-type">' + AREA_TYPES.map(t => '<option value="' + t[0] + '">' + t[1] + '</option>').join('') + '</select>' +
+        '<input id="bk-cty" list="bk-cty-list" placeholder="Type to find it, then pick it from the list" autocomplete="off"><datalist id="bk-cty-list"></datalist>' +
         '<div id="bk-chips" class="fineprint">No counties added yet.</div>' +
         '<button class="gold" type="submit">Send to South Atlantic Sites for approval</button><span class="pg-msg" role="status"></span></form>' +
-        '<p class="fineprint">Add each county named in the agreement. The client\'s map is limited to exactly those counties. Every client needs a signed agreement with an expiration date, and Mike approves each one. Access ends on the expiration date.</p></div>' : '') +
+        '<p class="fineprint">Add each county, city, metro or combined area named in the agreement. The client\'s map is limited to exactly those areas. Every client needs a signed agreement with an expiration date, and Mike approves each one. Access ends on the expiration date.</p></div>' : '') +
       (S.requests.length ? '<div class="sec"><h3>Your requests</h3><ul class="people">' + S.requests.map(r => '<li><span><b>' + esc(r.client_name) + '</b><small>' + esc(r.team_name) + ' · ' + esc(r.status) + (r.decision_note ? ' · ' + esc(r.decision_note) : '') + '</small></span>' +
         (r.status === 'pending' ? '<span><button type="button" class="linkish bk-cancel" data-id="' + r.id + '">Withdraw</button></span>' : '') + '</li>').join('') + '</ul></div>' : '') +
       mineTeams.map(t => {
@@ -516,26 +519,35 @@
     });
     const picked = [];
     const chips = pane.querySelector('#bk-chips');
-    const drawChips = () => { if (chips) chips.innerHTML = picked.length ? picked.map(id => '<span class="chip">' + esc(countyName(id)) + ' <a href="#" data-id="' + id + '">×</a></span>').join(' ') : 'No counties added yet.'; };
+    const drawChips = () => { if (chips) chips.innerHTML = picked.length ? picked.map(id => '<span class="chip">' + esc(areaName(id)) + ' <a href="#" data-id="' + id + '">×</a></span>').join(' ') : 'No areas added yet.'; };
     const cin = pane.querySelector('#bk-cty');
-    if (cin) loadCounties().then(fs => {
-      pane.querySelector('#bk-cty-list').innerHTML = fs.map(f => '<option value="' + esc(f.properties.n + ' County, ' + f.properties.s) + '">').join('');
-      cin.addEventListener('change', () => {
-        const f = fs.find(c => (c.properties.n + ' County, ' + c.properties.s).toLowerCase() === cin.value.trim().toLowerCase());
-        if (f && !picked.includes(f.properties.id)) { picked.push(f.properties.id); drawChips(); }
+    const ctype = pane.querySelector('#bk-type');
+    const fillList = async () => {
+      const fs = await loadArea(ctype.value);
+      pane.querySelector('#bk-cty-list').innerHTML = fs.map(f => '<option value="' + esc(f.properties.n) + '">').join('');
+      return fs;
+    };
+    if (cin) {
+      fillList();
+      ctype.addEventListener('change', () => { cin.value = ''; fillList(); });
+      cin.addEventListener('change', async () => {
+        const fs = await loadArea(ctype.value);
+        const f = fs.find(c => c.properties.n.toLowerCase() === cin.value.trim().toLowerCase());
+        const key = f && ctype.value + ':' + f.properties.id;
+        if (f && !picked.includes(key)) { picked.push(key); drawChips(); }
         cin.value = '';
       });
       chips.addEventListener('click', e => { const a = e.target.closest('a[data-id]'); if (!a) return; e.preventDefault(); picked.splice(picked.indexOf(a.dataset.id), 1); drawChips(); });
-    });
+    }
     const rf = pane.querySelector('#bk-req');
     if (rf) rf.addEventListener('submit', async e => {
       e.preventDefault();
       const f = new FormData(rf), msg = rf.querySelector('.pg-msg');
-      if (!picked.length) { msg.textContent = 'Add at least one county.'; return; }
+      if (!picked.length) { msg.textContent = 'Add at least one area.'; return; }
       const { error } = await S.sb.from('invite_requests').insert({
         team_id: f.get('team_id'), client_name: f.get('client_name'), client_email: f.get('client_email'), client_company: f.get('client_company'),
         agreement_url: f.get('agreement_url'), agreement_signed_on: f.get('signed'), agreement_expires_on: f.get('expires'),
-        scope_counties: picked, scope_label: picked.map(countyName).join('; ')
+        scope_areas: picked, scope_label: picked.map(areaName).join('; ')
       });
       if (error) { msg.textContent = error.message; return; }
       reloadPeople();
@@ -559,7 +571,7 @@
     const brokers = S.profiles.filter(p => p.is_broker && !p.is_admin);
     return '<div class="sec"><h3>Broker access requests' + (pend.length ? ' <small>' + pend.length + ' waiting</small>' : '') + '</h3>' +
       (pend.length ? pend.map(r => '<div class="req" data-id="' + r.id + '"><p><b>' + esc(r.client_name) + '</b> &lt;' + esc(r.client_email) + '&gt;' + (r.client_company ? ' · ' + esc(r.client_company) : '') + '</p>' +
-        '<p class="fineprint">From ' + esc(r.requester_name) + ' for team ' + esc(r.team_name) + '<br>Signed ' + fmtDay(r.agreement_signed_on) + ' · expires ' + fmtDay(r.agreement_expires_on) + '<br>Area: ' + esc((r.scope_counties || []).map(countyName).join('; ')) + '<br><a href="' + esc(r.agreement_url) + '" target="_blank" rel="noopener">Open the signed agreement</a></p>' +
+        '<p class="fineprint">From ' + esc(r.requester_name) + ' for team ' + esc(r.team_name) + '<br>Signed ' + fmtDay(r.agreement_signed_on) + ' · expires ' + fmtDay(r.agreement_expires_on) + '<br>Area: ' + esc((r.scope_areas || []).map(areaName).join('; ')) + '<br><a href="' + esc(r.agreement_url) + '" target="_blank" rel="noopener">Open the signed agreement</a></p>' +
         '<input class="rq-note" placeholder="Note (optional)" maxlength="300"><button type="button" class="gold rq-yes">Approve and send invite</button> <button type="button" class="linkish rq-no">Deny</button><span class="pg-msg"></span></div>').join('') : '<p class="fineprint">Nothing waiting.</p>') + '</div>' +
       '<div class="sec"><h3>Brokers</h3>' + (brokers.length ? '<ul class="people">' + brokers.map(b => '<li><span><b>' + esc(b.full_name || b.email) + '</b><small>' + esc(b.email) + '</small></span>' +
         '<span><label class="fineprint"><input type="checkbox" class="bk-en" data-u="' + b.id + '"' + (b.broker_teams_enabled ? ' checked' : '') + '> run teams</label> ' +

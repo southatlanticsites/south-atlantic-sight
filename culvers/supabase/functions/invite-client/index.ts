@@ -57,21 +57,28 @@ Deno.serve(async (req) => {
       return reply(200, { ok: true, status: "denied" });
     }
     if (new Date(rq.agreement_expires_on + "T23:59:59Z") <= new Date()) return reply(400, { error: "That agreement has already expired." });
-    // exact county shapes come from the site's own county file, never from the broker
+    // exact shapes come from the site's own boundary files, never from the broker
     let geo: unknown = null, bbox: number[] | null = null, label = "";
     try {
-      const cj = await (await fetch(BASE + "data/counties.geojson")).json();
-      const ids = new Set(rq.scope_counties as string[]);
-      const fs = cj.features.filter((f: any) => ids.has(f.properties.id));
-      if (fs.length !== ids.size) return reply(400, { error: "A county in that request was not found." });
+      const want = (rq.scope_areas as string[]).map((x) => x.split(":"));
+      const types = [...new Set(want.map((w) => w[0]))];
+      const fs: any[] = [];
+      for (const t of types) {
+        const cj = await (await fetch(BASE + "data/areas-" + t + ".geojson")).json();
+        for (const w of want.filter((x) => x[0] === t)) {
+          const f = cj.features.find((q: any) => q.properties.id === w[1]);
+          if (!f) return reply(400, { error: "An area in that request was not found." });
+          fs.push(f);
+        }
+      }
       const polys: any[] = [];
       for (const f of fs) { if (f.geometry.type === "Polygon") polys.push(f.geometry.coordinates); else polys.push(...f.geometry.coordinates); }
       geo = { type: "MultiPolygon", coordinates: polys };
       let w = 180, so = 90, e = -180, n = -90;
       for (const pl of polys) for (const ring of pl) for (const [x, y] of ring) { if (x < w) w = x; if (x > e) e = x; if (y < so) so = y; if (y > n) n = y; }
       bbox = [w, so, e, n];
-      label = fs.map((f: any) => f.properties.n + " County, " + f.properties.s).join("; ");
-    } catch { return reply(400, { error: "Could not load the county shapes. Try again." }); }
+      label = fs.map((f: any) => f.properties.n).join("; ");
+    } catch { return reply(400, { error: "Could not load the boundary shapes. Try again." }); }
     const cEmail = String(rq.client_email).toLowerCase();
     const { data: ex } = await admin.from("profiles").select("id, is_admin, is_broker").eq("email", cEmail).maybeSingle();
     if (ex && (ex.is_admin || ex.is_broker)) return reply(400, { error: "That email belongs to a SAS login. Clients need their own email." });

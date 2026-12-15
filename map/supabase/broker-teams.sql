@@ -247,7 +247,7 @@ create table if not exists public.invite_requests (
   agreement_url        text not null check (agreement_url ~* '^https://'),
   agreement_signed_on  date not null,
   agreement_expires_on date not null,
-  scope_counties       text[] not null check (array_length(scope_counties, 1) between 1 and 40),   -- county GEOIDs (e.g. 37183 = Wake)
+  scope_areas          text[] not null check (array_length(scope_areas, 1) between 1 and 40),   -- e.g. county:37183, place:3755000, msa:39580, csa:450
   scope_label          text not null default '',
   scope_bounds         jsonb,
   status               text not null default 'pending' check (status in ('pending', 'approved', 'denied', 'cancelled')),
@@ -268,7 +268,7 @@ begin
   end if;
   if new.agreement_expires_on <= new.agreement_signed_on then raise exception 'The agreement must expire after it was signed.'; end if;
   if new.agreement_expires_on <= current_date then raise exception 'That agreement has already expired.'; end if;
-  if exists (select 1 from unnest(new.scope_counties) c where c !~ '^(37|45)[0-9]{3}$') then raise exception 'Unknown county.'; end if;
+  if exists (select 1 from unnest(new.scope_areas) c where c !~ '^(county|place|msa|csa):[0-9]{2,7}$') then raise exception 'Unknown area.'; end if;
   new.requested_by := auth.uid();
   new.requester_name := coalesce(nullif(me.full_name, ''), me.email);
   new.requester_email := me.email;
