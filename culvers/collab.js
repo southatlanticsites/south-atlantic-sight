@@ -381,7 +381,8 @@
   function renderAdmin() {
     const pane = $('#tab-admin');
     const person = id => S.profiles.find(p => p.id === id) || { full_name: '?', email: '' };
-    const teamOpts = S.teams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+    const sasTeams = S.teams.filter(t => !t.broker_team), shared = S.teams.filter(t => t.broker_team);
+    const teamOpts = sasTeams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
     pane.innerHTML = adminExtras() +
       '<div class="sec"><h3>Invite a client</h3>' +
       '<form id="ad-invite" class="adform">' +
@@ -393,7 +394,8 @@
       '<p class="fineprint">They get an email from South Atlantic Sites with a link to set their password. If they already have an account, they are just added to the team.</p></div>' +
       '<div class="sec"><h3>New team (one per franchise group)</h3><form id="ad-team" class="adform row">' +
       '<input name="name" placeholder="e.g. Apex Ops (Eric Roeske)" required maxlength="80"><button class="gold" type="submit">Add team</button></form></div>' +
-      S.teams.map(t => {
+      (shared.length ? '<div class="sec"><h3>Broker teams shared with you</h3><p class="fineprint">A broker added you as a co-broker. You see these teams\' pings and notes only while they keep you on.</p></div>' + shared.map(teamCard).join('') : '') +
+      sasTeams.map(t => {
         const ms = S.members.filter(m => m.team_id === t.id);
         const n = Array.from(S.pings.values()).filter(p => p.team_id === t.id).length;
         return '<div class="sec team"><h3>' + esc(t.name) + ' <small>' + n + (n === 1 ? ' ping' : ' pings') + '</small></h3>' +
@@ -404,6 +406,7 @@
       }).join('');
 
     adminExtrasWire(pane);
+    wireTeamCards(pane);
     const inv = pane.querySelector('#ad-invite');
     inv.addEventListener('submit', async e => {
       e.preventDefault();
@@ -478,15 +481,56 @@
     const tabs = $('#tab-pings'); if (tabs) tabs.prepend(note);
   }
 
+  // one broker team: who runs it, its clients, and what this person may do
+  function teamCard(t) {
+    const person = id => S.profiles.find(p => p.id === id) || { full_name: '', email: '' };
+    const today = new Date().toISOString().slice(0, 10);
+    const own = t.owner_id === S.me.id;
+    const ms = S.members.filter(m => m.team_id === t.id);
+    const cos = ms.filter(m => m.role === 'broker'), clients = ms.filter(m => m.role !== 'broker');
+    const n = Array.from(S.pings.values()).filter(p => p.team_id === t.id).length;
+    const op = person(t.owner_id);
+    return '<div class="sec team"><h3>' + esc(t.name) + ' <small>' + n + (n === 1 ? ' ping' : ' pings') + '</small></h3>' +
+      '<p class="fineprint"><b>Brokers:</b> ' + esc(own ? 'You' : (op.full_name || op.email || 'Owner')) + ' (created it)' +
+      cos.map(m => { const p = person(m.user_id); return ', ' + esc(m.user_id === S.me.id ? 'You' : (p.full_name || p.email)) +
+        (own ? ' <a href="#" class="bk-remove" data-team="' + t.id + '" data-user="' + m.user_id + '" data-kind="broker">remove</a>' : ''); }).join('') + '</p>' +
+      (own ? '<form class="adform row bk-co" data-team="' + t.id + '"><input name="email" type="email" placeholder="Add a co-broker by SAS email" required><button class="gold" type="submit">Add</button><span class="pg-msg"></span></form>' : '') +
+      (clients.length ? '<ul class="people">' + clients.map(m => { const p = person(m.user_id); const exp = m.agreement_expires_on && m.agreement_expires_on < today;
+        return '<li><span><b>' + esc(p.full_name || '(name not set)') + '</b><small>' + esc(p.email) + ' · ' + esc(m.scope_label || 'no area') + ' · ' + (exp ? 'EXPIRED ' : 'through ') + fmtDay(m.agreement_expires_on) + '</small></span>' +
+          '<span><button type="button" class="linkish bk-remove" data-team="' + t.id + '" data-user="' + m.user_id + '" data-kind="client">Remove</button></span></li>'; }).join('') + '</ul>' : '<p class="fineprint">No clients yet.</p>') +
+      (own ? '<button type="button" class="linkish bk-delteam" data-team="' + t.id + '">Delete team</button>'
+           : '<button type="button" class="linkish bk-leave" data-team="' + t.id + '">Leave this team</button>') + '</div>';
+  }
+  function wireTeamCards(pane) {
+    pane.querySelectorAll('.bk-co').forEach(f => f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const msg = f.querySelector('.pg-msg');
+      const { data, error } = await S.sb.rpc('add_co_broker', { t: f.dataset.team, e: new FormData(f).get('email') });
+      if (error) { msg.textContent = error.message; return; }
+      msg.textContent = 'Added ' + data + '.'; reloadPeople();
+    }));
+    pane.querySelectorAll('.bk-remove').forEach(b => b.addEventListener('click', async e => {
+      e.preventDefault();
+      if (!confirm(b.dataset.kind === 'broker' ? 'Remove this co-broker from the team?' : 'Remove this client from the team? They will no longer see its pings and notes.')) return;
+      await S.sb.from('team_members').delete().eq('team_id', b.dataset.team).eq('user_id', b.dataset.user);
+      reloadPeople();
+    }));
+    pane.querySelectorAll('.bk-leave').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Leave this team? You will no longer see its pings and notes unless the broker adds you back.')) return;
+      await S.sb.from('team_members').delete().eq('team_id', b.dataset.team).eq('user_id', S.me.id);
+      location.reload();
+    }));
+  }
+
   function renderBroker() {
     const pane = $('#tab-admin');
     const person = id => S.profiles.find(p => p.id === id) || { full_name: '?', email: '' };
-    const mineTeams = S.teams.filter(t => t.owner_id === S.me.id);
+    const mineTeams = S.teams.filter(t => t.broker_team && (t.owner_id === S.me.id || S.members.some(m => m.team_id === t.id && m.user_id === S.me.id && m.role === 'broker')));
     const today = new Date().toISOString().slice(0, 10);
     const opts = mineTeams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
     pane.innerHTML =
       '<div class="sec"><h3>New team</h3><form id="bk-team" class="adform row"><input name="name" placeholder="e.g. Smith Franchise Group" required maxlength="80"><button class="gold" type="submit">Add team</button></form>' +
-      '<p class="fineprint">Only you and the clients you add can see a team\'s pings and notes. South Atlantic Sites admins cannot.</p></div>' +
+      '<p class="fineprint">Only you, the co-brokers you add and approved clients can see a team\'s pings and notes. Mike cannot, unless you add him as a co-broker.</p></div>' +
       (mineTeams.length ? '<div class="sec"><h3>Request client access</h3><form id="bk-req" class="adform">' +
         '<select name="team_id" required><option value="">Team…</option>' + opts + '</select>' +
         '<input name="client_name" placeholder="Client full name" required maxlength="120">' +
@@ -502,15 +546,7 @@
         '<p class="fineprint">Add each county, city, metro or combined area named in the agreement. The client\'s map is limited to exactly those areas. Every client needs a signed agreement with an expiration date, and Mike approves each one. Access ends on the expiration date.</p></div>' : '') +
       (S.requests.length ? '<div class="sec"><h3>Your requests</h3><ul class="people">' + S.requests.map(r => '<li><span><b>' + esc(r.client_name) + '</b><small>' + esc(r.team_name) + ' · ' + esc(r.status) + (r.decision_note ? ' · ' + esc(r.decision_note) : '') + '</small></span>' +
         (r.status === 'pending' ? '<span><button type="button" class="linkish bk-cancel" data-id="' + r.id + '">Withdraw</button></span>' : '') + '</li>').join('') + '</ul></div>' : '') +
-      mineTeams.map(t => {
-        const ms = S.members.filter(m => m.team_id === t.id);
-        const n = Array.from(S.pings.values()).filter(p => p.team_id === t.id).length;
-        return '<div class="sec team"><h3>' + esc(t.name) + ' <small>' + n + (n === 1 ? ' ping' : ' pings') + '</small></h3>' +
-          (ms.length ? '<ul class="people">' + ms.map(m => { const p = person(m.user_id); const exp = m.agreement_expires_on && m.agreement_expires_on < today;
-            return '<li><span><b>' + esc(p.full_name || '(name not set)') + '</b><small>' + esc(p.email) + ' · ' + esc(m.scope_label || 'no area') + ' · ' + (exp ? 'EXPIRED ' : 'through ') + fmtDay(m.agreement_expires_on) + '</small></span>' +
-              '<span><button type="button" class="linkish bk-remove" data-team="' + t.id + '" data-user="' + m.user_id + '">Remove</button></span></li>'; }).join('') + '</ul>' : '<p class="fineprint">No clients yet.</p>') +
-          '<button type="button" class="linkish bk-delteam" data-team="' + t.id + '">Delete team</button></div>';
-      }).join('');
+      mineTeams.map(t => teamCard(t)).join('');
 
     pane.querySelector('#bk-team').addEventListener('submit', async e => {
       e.preventDefault();
@@ -553,11 +589,7 @@
       reloadPeople();
     });
     pane.querySelectorAll('.bk-cancel').forEach(b => b.addEventListener('click', async () => { await S.sb.from('invite_requests').delete().eq('id', b.dataset.id); reloadPeople(); }));
-    pane.querySelectorAll('.bk-remove').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm('Remove this client from the team? They will no longer see its pings and notes.')) return;
-      await S.sb.from('team_members').delete().eq('team_id', b.dataset.team).eq('user_id', b.dataset.user);
-      reloadPeople();
-    }));
+    wireTeamCards(pane);
     pane.querySelectorAll('.bk-delteam').forEach(b => b.addEventListener('click', async () => {
       if (!confirm('Delete this team and all its pings and notes? This cannot be undone.')) return;
       const { error } = await S.sb.from('teams').delete().eq('id', b.dataset.team);

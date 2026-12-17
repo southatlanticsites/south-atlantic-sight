@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
       }
     }
     const { error: mErr } = await admin.from("team_members").upsert({
-      team_id: rq.team_id, user_id: uid, expires_at: rq.agreement_expires_on + "T23:59:59Z",
+      team_id: rq.team_id, user_id: uid, role: "client", expires_at: rq.agreement_expires_on + "T23:59:59Z",
       scope_bounds: bbox, scope_geojson: geo, scope_label: label, agreement_url: rq.agreement_url,
       agreement_signed_on: rq.agreement_signed_on, agreement_expires_on: rq.agreement_expires_on,
     }, { onConflict: "team_id,user_id" });
