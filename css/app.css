@@ -125,7 +125,6 @@ dd{margin:0;overflow-wrap:anywhere}
 
 /* markers */
 .mk{position:absolute;transform:translate(-50%,-50%);cursor:pointer;white-space:nowrap;user-select:none}
-.mk-aadt{background:#fff;color:#111827;border:1.5px solid #111827;border-radius:3px;padding:0 4px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;box-shadow:0 1px 2px rgba(0,0,0,.3)}
 .mk-listing{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:translate(-50%,-100%) rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .mk-listing.active{outline:3px solid var(--gold2)}
 .mk-news{min-width:22px;height:22px;border-radius:11px;color:#fff;font-size:12px;font-weight:600;text-align:center;line-height:19px;padding:0 5px;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}

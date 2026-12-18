@@ -35,9 +35,6 @@
       note: 'Recent NC commercial real estate headlines. Filter by category in the News tab.' },
 
     // ---------- Transportation
-    { id: 'aadt', group: 'Transportation', name: 'Traffic counts (AADT)', type: 'features', swatch: '#1F2937', minZoom: 12,
-      url: 'https://services.arcgis.com/NuWFvHYDMVmmxMeM/ArcGIS/rest/services/NCDOT_AADT_Traffic_Segmentation/FeatureServer/0',
-      kind: 'aadt', note: 'NCDOT average daily traffic at count stations (vehicles per day, most recent year on file). Zoom in to see counts.' },
     { id: 'aadt-roads', group: 'Transportation', name: 'Traffic volume by road (2025)', type: 'grid', render: 'volume', grid: 'data/traffic/detail', overview: 'data/traffic/overview', split: 11, byName: true, reach: 0.005, swatch: 'line:#9D174D',
       note: 'NCDOT 2025 average daily traffic for each stretch of road, statewide, with a color for every 5,000 vehicles a day up to 50,000 and one color above that. Main roads show when zoomed out; every road NCDOT publishes a volume for shows from zoom 11, with numbers as you zoom in. Click a spot for the volume on the nearest roads, including both streets at a corner. Most neighborhood streets have no published volume.' },
     { id: 'stip', group: 'Transportation', name: 'NCDOT planned projects (STIP)', type: 'arcgis', swatch: 'line:#D9480F',

@@ -370,60 +370,38 @@
   }
 
   // ------------------------------------------------------------------ browser-drawn feature layers
-  function latestAadt(a) {
-    for (let y = 2035; y >= 2002; y--) { const v = a['AADT_' + y]; if (v && v > 0) return { v: v, y: y }; }
-    return null;
-  }
   function makeFeatureLayer(def) {
     const data = new google.maps.Data();
-    let visible = false, seq = 0, labels = [];
+    let visible = false, seq = 0;
     if (def.kind === 'polygon') data.setStyle({ fillColor: def.style.fill, fillOpacity: 0.22, strokeColor: def.style.stroke, strokeWeight: 1.5 });
     if (def.kind === 'line') data.setStyle({ strokeColor: def.style.stroke, strokeWeight: def.style.weight || 2, strokeOpacity: 0.9 });
-    if (def.kind === 'aadt') data.setStyle({ visible: false });
     data.addListener('click', e => {
       const props = {};
       e.feature.forEachProperty((v, k) => { props[k] = v; });
       handleClick(e.latLng, [{ title: def.title || def.name, html: attrTable(props, def.pick) }]);
     });
-    function clearLabels() { labels.forEach(m => m.setMap(null)); labels = []; }
     async function refresh() {
       if (!visible) return;
-      if (def.minZoom && map.getZoom() < def.minZoom) { data.forEach(f => data.remove(f)); clearLabels(); return; }
+      if (def.minZoom && map.getZoom() < def.minZoom) { data.forEach(f => data.remove(f)); return; }
       const b = map.getBounds();
       if (!b) return;
       const my = ++seq, sw = b.getSouthWest(), ne = b.getNorthEast();
       const p = { where: def.where || '1=1', geometry: [sw.lng(), sw.lat(), ne.lng(), ne.lat()].join(','), geometryType: 'esriGeometryEnvelope',
         inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', outSR: 4326, f: 'geojson', resultRecordCount: 1000 };
-      if (def.kind !== 'aadt') p.maxAllowableOffset = (ne.lng() - sw.lng()) / 1500;
+      p.maxAllowableOffset = (ne.lng() - sw.lng()) / 1500;
       try {
         const r = await fetch(def.url + '/query?' + qs(p));
         const gj = await r.json();
         if (my !== seq || !visible) return;
         if (gj.error) throw new Error(gj.error.message);
         data.forEach(f => data.remove(f));
-        clearLabels();
         data.addGeoJson(gj);
-        if (def.kind === 'aadt') {
-          (gj.features || []).forEach(f => {
-            const a = f.properties, t = latestAadt(a);
-            if (!t || !f.geometry) return;
-            const c = f.geometry.coordinates;
-            labels.push(new HtmlMarker({ lat: c[1], lng: c[0] }, 'mk-aadt', num(t.v), () => {
-              handleClick(new google.maps.LatLng(c[1], c[0]), [{ title: 'Traffic count', html: aadtHtml(a) }]);
-            }, (a.ROUTE || '') + ' ' + (a.LOCATION || '') + ' (' + t.y + ')'));
-          });
-        }
         rowState(def.id, (gj.features || []).length >= 1000 ? 'Showing the first 1,000 here; zoom in for all.' : '', 'hint');
       } catch (e) {
         if (my === seq) rowState(def.id, 'The source for this layer is not responding right now.', 'warn');
       }
     }
-    return { show() { visible = true; data.setMap(map); refresh(); }, hide() { visible = false; seq++; data.setMap(null); clearLabels(); }, refresh: refresh };
-  }
-  function aadtHtml(a) {
-    const yrs = [];
-    for (let y = 2035; y >= 2002 && yrs.length < 6; y--) { const v = a['AADT_' + y]; if (v && v > 0) yrs.push('<dt>' + y + '</dt><dd>' + num(v) + ' vehicles a day</dd>'); }
-    return '<p class="lead">' + esc((a.ROUTE || '') + ' ' + (a.LOCATION || '')) + '</p><p class="sublead">' + esc(a.COUNTY || '') + ' County, NCDOT count station</p><dl>' + yrs.join('') + '</dl>';
+    return { show() { visible = true; data.setMap(map); refresh(); }, hide() { visible = false; seq++; data.setMap(null); }, refresh: refresh };
   }
 
   // ------------------------------------------------------------------ local line layers (county downloads cut into grid cells)
@@ -1635,7 +1613,7 @@
       o.setStyle({ fillOpacity: 0, strokeColor: '#0B1A33', strokeWeight: 1.5, strokeOpacity: 0.7, clickable: false });
     }).catch(() => {});
 
-    const start = Array.from(new Set((h.l != null ? h.l.split(',').filter(Boolean) : CFG.defaultLayers).map(id => /^zoning-/.test(id) ? 'zoning' : id === 'jc-contours' ? 'contours' : id === 'jc-hydro' ? 'hydro' : id === 'jc-sewer' ? 'sewer' : id)));
+    const start = Array.from(new Set((h.l != null ? h.l.split(',').filter(Boolean) : CFG.defaultLayers).map(id => /^zoning-/.test(id) ? 'zoning' : id === 'jc-contours' ? 'contours' : id === 'jc-hydro' ? 'hydro' : id === 'jc-sewer' ? 'sewer' : id === 'aadt' ? 'aadt-roads' : id)));
     const zAbout = rowEls.zoning && rowEls.zoning.querySelector('.about');
     if (zAbout) zAbout.textContent = ' Zoning from ' + ZSRC.length + ' city and county map services. It appears once you zoom in to a covered area, and each source uses its own colors, so click a spot for the district. Covered: ' + ZSRC.map(s => s.n).join('; ') + '.';
     google.maps.event.addListenerOnce(map, 'idle', () => {
