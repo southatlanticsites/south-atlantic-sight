@@ -467,7 +467,7 @@
     }
     const lngOf = x => x / 256 * 360 - 180, latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 256))) * 180 / Math.PI;
     async function paint(cv, x, y, z) {
-      if (def.minZoom && z < def.minZoom) return;
+      if ((def.minZoom && z < def.minZoom) || (def.maxZoom && z > def.maxZoom)) return;
       await getMeta();
       const sc = Math.pow(2, z), pad = 4 / sc;
       const wx0 = x * 256 / sc - pad, wy0 = y * 256 / sc - pad, wx1 = (x + 1) * 256 / sc + pad, wy1 = (y + 1) * 256 / sc + pad;
@@ -496,14 +496,31 @@
         ctx.strokeStyle = st.color; ctx.lineWidth = st.width; ctx.globalAlpha = st.alpha == null ? 0.9 : st.alpha;
         ctx.setLineDash(st.dash || []);
         ctx.stroke();
-        if (st.label && p.length >= 8) {
+        if (st.label && st.along) {        // label wherever the line crosses this tile, not only at its midpoint
+          const spots = [];
+          for (let i = 0; i + 3 < p.length; i += 2) {
+            const ax = p[i] * sc - x * 256, ay = p[i + 1] * sc - y * 256, bx = p[i + 2] * sc - x * 256, by = p[i + 3] * sc - y * 256;
+            if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > 256 || Math.max(ay, by) < 0 || Math.min(ay, by) > 256) continue;
+            const k = Math.min(200, Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 16)));
+            for (let q = 0; q < k; q++) {
+              const lx = ax + (bx - ax) * (q + 0.5) / k, ly = ay + (by - ay) * (q + 0.5) / k;
+              if (lx > 24 && lx < 232 && ly > 10 && ly < 246) spots.push([lx, ly]);
+            }
+          }
+          if (spots.length) { const m = spots[Math.floor(spots.length / 2)]; labels.push([st.label, m[0], m[1], st.labelColor || st.color, st.rank || 0]); }
+        } else if (st.label && p.length >= 8) {
           const m = Math.floor(p.length / 4) * 2, lx = p[m] * sc - x * 256, ly = p[m + 1] * sc - y * 256;
           if (lx > 18 && lx < 238 && ly > 10 && ly < 246) labels.push([st.label, lx, ly, st.color]);
         }
       }));
       ctx.globalAlpha = 1; ctx.setLineDash([]);
       ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      labels.forEach(l => { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(l[0], l[1], l[2]); ctx.fillStyle = l[3]; ctx.fillText(l[0], l[1], l[2]); });
+      const placed = [];
+      labels.sort((a, b) => (b[4] || 0) - (a[4] || 0));
+      labels.forEach(l => {
+        if (l[4] != null) { if (placed.some(q => Math.abs(q[1] - l[1]) < 46 && Math.abs(q[2] - l[2]) < 14)) return; placed.push(l); }
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(l[0], l[1], l[2]); ctx.fillStyle = l[3]; ctx.fillText(l[0], l[1], l[2]);
+      });
     }
     function Tiles() { this.tileSize = new google.maps.Size(256, 256); }
     Tiles.prototype.getTile = function (coord, z, doc) {
@@ -520,9 +537,13 @@
       const sets = await Promise.all(cellsIn(lng - reach, lat - reach, lng + reach, lat + reach).map(cell));
       const [px, py] = worldPx(lat, lng);
       let best = null;
+      const roads = {};
       sets.forEach(lines => lines.forEach(L => {
         if (def.hitFilter && !def.hitFilter(L.c)) return;
-        const consider = d => { if (!best || d < best.d) best = { d: d, c: L.c, n: L.n, area: !!L.r }; };
+        const consider = d => {
+          if (!best || d < best.d) best = { d: d, c: L.c, n: L.n, area: !!L.r };
+          if (def.byName && L.n && (!roads[L.n] || d < roads[L.n].d)) roads[L.n] = { d: d, c: L.c, n: L.n };
+        };
         if (L.r) {
           let inside = false;
           L.r.forEach(q => { for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) { if ((q[i + 1] > py) !== (q[j + 1] > py) && px < (q[j] - q[i]) * (py - q[i + 1]) / (q[j + 1] - q[i + 1]) + q[i]) inside = !inside; } });
@@ -533,7 +554,9 @@
         for (let i = 0; i + 3 < L.p.length; i += 2) consider(segDist(px, py, L.p, i));
       }));
       if (!best) return null;
-      best.ft = best.d * (40075016.686 / 256) * Math.cos(lat * Math.PI / 180) * 3.28084;
+      const toFt = (40075016.686 / 256) * Math.cos(lat * Math.PI / 180) * 3.28084;
+      best.ft = best.d * toFt;
+      if (def.byName) best.others = Object.values(roads).filter(q => q.n !== best.n).map(q => Object.assign(q, { ft: q.d * toFt })).sort((a, b) => a.ft - b.ft);
       return best;
     }
     return {
@@ -557,8 +580,30 @@
       }
     };
   }
+  // A statewide grid with a light copy for zoomed-out views and the full one from `split` up.
+  function makeTwoScaleGrid(def) {
+    const far = makeGridLayer(Object.assign({}, def, { grid: def.overview, maxZoom: def.split - 1 }));
+    const near = makeGridLayer(Object.assign({}, def, { minZoom: def.split }));
+    return {
+      show() { far.show(); near.show(); },
+      hide() { far.hide(); near.hide(); },
+      refresh() {},
+      identify(lat, lng) { return map.getZoom() < def.split ? null : near.identify(lat, lng); }
+    };
+  }
+  const VOLUME = [[40000, '#4C1D95', '40,000 or more'], [25000, '#9D174D', '25,000 to 39,999'], [15000, '#DC2626', '15,000 to 24,999'],
+    [10000, '#F97316', '10,000 to 14,999'], [5000, '#EAB308', '5,000 to 9,999'], [0, '#94A3B8', 'Under 5,000']];
   const plural = (n, w) => num(n) + ' ' + w + (Math.round(n) === 1 ? '' : 's');
   const GRID_STYLE = {
+    volume(c, z) {
+      const v = c[0], ramp = c[2] === 8;
+      if ((ramp && z < 13) || (z <= 8 && v < 10000)) return null;
+      const k = VOLUME.findIndex(b => v >= b[0]);
+      const w = [4.2, 3.8, 3.2, 2.8, 2.3, 1.6][k] * (z >= 15 ? 1.5 : z >= 13 ? 1.2 : z >= 11 ? 0.9 : 0.6) * (ramp ? 0.6 : 1);
+      const named = !ramp || z >= 16;
+      return { color: VOLUME[k][1], width: w, alpha: 0.85, along: true, labelColor: '#111827', rank: v,
+        label: named && (z >= 14 || (z === 13 && v >= 5000) || (z === 12 && v >= 15000)) ? num(v) : '' };
+    },
     water(c, z) {
       const p = this.meta.props[c] || [], d = p[1] || 6;
       return { color: '#2563EB', width: (d >= 16 ? 3.6 : d >= 8 ? 2.6 : 1.6) * (z >= 16 ? 1.3 : 1), alpha: 0.85 };
@@ -578,6 +623,16 @@
     },
   };
   const GRID_DESCRIBE = {
+    volume(b, meta, mpp) {
+      if (!b) return null;
+      const far = ft => ft <= Math.max(40, 10 * mpp) ? 'at this spot' : 'about ' + num(Math.max(10, Math.round(ft / 10) * 10)) + ' feet away';
+      const trucks = b.c[1] ? '<dt>Trucks</dt><dd>' + num(b.c[1]) + ' a day (' + Math.round(b.c[1] / b.c[0] * 100) + '%)</dd>' : '';
+      const also = (b.others || []).filter(o => o.ft <= Math.max(500, b.ft + 300)).slice(0, 3);
+      return [{ title: 'Traffic volume (' + meta.year + ')', html: '<p class="lead">' + num(b.c[0]) + ' vehicles a day</p>' +
+        '<p class="sublead">' + esc(b.n || 'Unnamed road') + ', ' + far(b.ft) + '</p>' +
+        (trucks || also.length ? '<dl>' + trucks + also.map(o => '<dt>' + esc(o.n) + '</dt><dd>' + num(o.c[0]) + ' a day, ' + far(o.ft) + '</dd>').join('') + '</dl>' : '') +
+        '<p class="fineprint">NCDOT annual average for the whole road segment, both directions combined. An estimate, not a count taken at this driveway. Roads without a line have no published volume.</p>' }];
+    },
     sewer(b, meta, mpp) {
       if (!b) return [{ title: 'County sewer', html: '<p class="sublead">No Johnston County Public Utilities sewer line within about half a mile.</p><p class="fineprint">Towns such as Smithfield, Clayton, Selma and Benson run their own systems, which are not in this layer.</p>' }];
       const p = meta.props[b.c], on = b.ft <= Math.max(12, 10 * mpp);
@@ -1432,6 +1487,7 @@
       parts.push('<h4>' + cfg.name + ' <span style="font-weight:400">(' + cfg.unit + ')</span></h4>' + labels.map((l, i) => '<div class="row"><i style="background:' + RAMP[i] + '"></i>' + l + '</div>').join('') +
         '<p>Census block groups, 2025 estimates.</p>');
     }
+    if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + VOLUME.map(b => '<div class="row"><i style="background:' + b[1] + ';height:4px"></i>' + b[2] + '</div>').join('') + '<p>NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
     if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('listings') && !window.matchMedia('(max-width:760px)').matches) parts.push('<h4>SAS listings</h4>' + Object.keys(TYPE_COLOR).map(c => '<div class="row"><i class="dot" style="background:' + TYPE_COLOR[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
@@ -1564,7 +1620,7 @@
       else if (def.type === 'arcgis' || def.type === 'image') H[def.id] = makeImageLayer(def);
       else if (def.type === 'features') H[def.id] = makeFeatureLayer(def);
       if (def.elev) H[def.id].identify = (lat, lng) => [{ local: () => elevationAt(lat, lng) }];
-      else if (def.type === 'grid') H[def.id] = makeGridLayer(def);
+      else if (def.type === 'grid') H[def.id] = def.overview ? makeTwoScaleGrid(def) : makeGridLayer(def);
     });
     Object.assign(H, window.SIGHT_HANDLERS || {});  // layers an add-on page brings (e.g. a team's private territory)
     buildLayerPanel();

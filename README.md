@@ -16,6 +16,7 @@ Live at https://southatlanticsites.github.io/south-atlantic-sight/
 | Parcels | NC OneMap statewide parcels | live |
 | NCDOT planned projects, active construction, city limits | NCDOT | live |
 | Traffic counts (AADT) | NCDOT | live |
+| Traffic volume by road | NCDOT 2025 AADT segments, `scripts/build_traffic_segments.py` | yearly, rerun by hand |
 | Zoning | 92 city and county map services listed in `js/zoning-sources.js`; the map switches source by area | live |
 | Development cases | Wake County, Durham | live |
 | Flood zones | NC Floodplain Mapping Program (state effective flood maps) | live |
