@@ -591,17 +591,18 @@
       identify(lat, lng) { return map.getZoom() < def.split ? null : near.identify(lat, lng); }
     };
   }
-  const VOLUME = [[40000, '#4C1D95', '40,000 or more'], [25000, '#9D174D', '25,000 to 39,999'], [15000, '#DC2626', '15,000 to 24,999'],
-    [10000, '#F97316', '10,000 to 14,999'], [5000, '#EAB308', '5,000 to 9,999'], [0, '#94A3B8', 'Under 5,000']];
+  // One color per 5,000 vehicles a day; the last one covers 50,000 and up.
+  const VOLUME_STEP = 5000;
+  const VOLUME = ['#9CA3AF', '#2DB5A0', '#4CAF3A', '#A9BF1C', '#F2C200', '#F79A0E', '#F0641E', '#DC2626', '#B5124F', '#86198F', '#4C1D95'];
   const plural = (n, w) => num(n) + ' ' + w + (Math.round(n) === 1 ? '' : 's');
   const GRID_STYLE = {
     volume(c, z) {
       const v = c[0], ramp = c[2] === 8;
       if ((ramp && z < 13) || (z <= 8 && v < 10000)) return null;
-      const k = VOLUME.findIndex(b => v >= b[0]);
-      const w = [4.2, 3.8, 3.2, 2.8, 2.3, 1.6][k] * (z >= 15 ? 1.5 : z >= 13 ? 1.2 : z >= 11 ? 0.9 : 0.6) * (ramp ? 0.6 : 1);
+      const k = Math.min(VOLUME.length - 1, Math.floor(v / VOLUME_STEP));
+      const w = (1.6 + 0.26 * k) * (z >= 15 ? 1.5 : z >= 13 ? 1.2 : z >= 11 ? 0.9 : 0.6) * (ramp ? 0.6 : 1);
       const named = !ramp || z >= 16;
-      return { color: VOLUME[k][1], width: w, alpha: 0.85, along: true, labelColor: '#111827', rank: v,
+      return { color: VOLUME[k], width: w, alpha: 0.85, along: true, labelColor: '#111827', rank: v,
         label: named && (z >= 14 || (z === 13 && v >= 5000) || (z === 12 && v >= 15000)) ? num(v) : '' };
     },
     water(c, z) {
@@ -1487,7 +1488,7 @@
       parts.push('<h4>' + cfg.name + ' <span style="font-weight:400">(' + cfg.unit + ')</span></h4>' + labels.map((l, i) => '<div class="row"><i style="background:' + RAMP[i] + '"></i>' + l + '</div>').join('') +
         '<p>Census block groups, 2025 estimates.</p>');
     }
-    if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + VOLUME.map(b => '<div class="row"><i style="background:' + b[1] + ';height:4px"></i>' + b[2] + '</div>').join('') + '<p>NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
+    if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + '<div style="display:flex;width:242px;max-width:100%">' + VOLUME.map((c, i) => '<div title="' + num(i * VOLUME_STEP) + (i < VOLUME.length - 1 ? ' to ' + num((i + 1) * VOLUME_STEP - 1) : ' or more') + '" style="flex:1;min-width:0;font-size:10px;white-space:nowrap"><div style="height:12px;background:' + c + '"></div>' + (i % 2 ? '' : i * VOLUME_STEP / 1000 + (i ? 'k' : '') + (i === VOLUME.length - 1 ? '+' : '')) + '</div>').join('') + '</div><p>Each color is a 5,000 step. NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
     if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('listings') && !window.matchMedia('(max-width:760px)').matches) parts.push('<h4>SAS listings</h4>' + Object.keys(TYPE_COLOR).map(c => '<div class="row"><i class="dot" style="background:' + TYPE_COLOR[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
