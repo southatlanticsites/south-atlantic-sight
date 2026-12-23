@@ -1,4 +1,5 @@
-"""County parcels from NC OneMap's statewide parcel service -> self-hosted tiles in data/parcels/<county>/.
+"""County parcels -> self-hosted tiles in data/parcels/<county>/. Wake, Durham, Guilford, Forsyth, New Hanover and Johnston
+come straight from the county (county_sources.py); every other county comes from NC OneMap's statewide parcel service.
 
 Why: the live NC OneMap service went to "Token Required" for several days in Dec 2026. A hosted copy keeps
 parcels working in the counties Mike works in, and loads from GitHub's CDN.
@@ -12,17 +13,20 @@ Layout per county (cell = 0.01 degree square):
   meta.json        county, bounds, cells, uses, source dates, parcel count
 data/parcels/index.json lists the counties built, with bounds.
 
+        python3 scripts/build_parcels.py --county-direct           (only the six that come straight from the county)
 Usage:  python3 scripts/build_parcels.py Johnston [Wake ...]      (county names as NC OneMap spells them)
         python3 scripts/build_parcels.py --regions                 (all counties in COUNTIES below)
 Raw pages are cached in $PARCEL_CACHE (default /tmp/parcel_cache) so reruns are quick.
 """
 import concurrent.futures as cf
-import datetime, json, math, os, shutil, sys, time, urllib.parse, urllib.request
+import datetime, json, math, os, re, shutil, sys, time, urllib.parse, urllib.request
 
 from shapely.geometry import shape
 
+import county_sources
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'data', 'parcels')
+OUT = os.environ.get('PARCEL_OUT') or os.path.join(HERE, '..', 'data', 'parcels')
 CACHE = os.environ.get('PARCEL_CACHE', '/tmp/parcel_cache')
 SVC = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1'
 FIELDS = 'objectid,parno,nparno,ownname,siteadd,scity,mailadd,munit,mcity,mstate,mzip,gisacres,parval,landval,improvval,parusedesc,saledate,saledatetx,structyear,transfdate'
@@ -100,12 +104,30 @@ def clean(v):
 
 
 def ym(ms, txt):
-    if isinstance(ms, (int, float)) and ms > 0:
-        return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime('%Y-%m')
+    if isinstance(ms, (int, float)) and ms > -2.1e12 and ms != 0:
+        return (datetime.datetime(1970, 1, 1) + datetime.timedelta(milliseconds=ms)).strftime('%Y-%m')
     return clean(txt)
 
 
+def same_id(v):
+    return re.sub(r'-000$', '', v or '')          # the state adds -000 to Guilford's parcel IDs
+
+
+def earlier(name):
+    """Forsyth and New Hanover publish no land use, Forsyth no land/building split, Forsyth and Guilford no city. Those carry forward from the copy being replaced
+    (first filled from NC OneMap, Dec 2026) by parcel ID; the value split only while the total is unchanged."""
+    d = os.path.join(OUT, name.lower().replace(' ', '_'))
+    if name not in ('Forsyth', 'New Hanover', 'Guilford') or not os.path.exists(os.path.join(d, 'meta.json')):
+        return {}
+    uses, out = json.load(open(os.path.join(d, 'meta.json')))['uses'], {}
+    for fn in os.listdir(os.path.join(d, 'a')):
+        for r in json.load(open(os.path.join(d, 'a', fn))):
+            out.setdefault(same_id(r[0]), (r[3], uses[r[10]], r[6], r[7], r[8]))
+    return out
+
+
 def build(name, feats):
+    before = earlier(name)
     uses, use_ix = [], {}
     cells_g, cells_a = {}, {}
     big, dropped = [], 0
@@ -129,6 +151,11 @@ def build(name, feats):
         except Exception:
             continue
         p = f['properties']
+        b = before.get(same_id(p.get('parno')))
+        if b:
+            p['scity'], p['parusedesc'] = p.get('scity') or b[0], p.get('parusedesc') or b[1]
+            if p.get('landval') is None and p.get('improvval') is None and b[2] and p.get('parval') and round(p['parval']) == b[2]:
+                p['landval'], p['improvval'] = b[3], b[4]
         polys = list(geom.geoms) if geom.geom_type == 'MultiPolygon' else [geom]
         rings = []
         for pg in polys:
@@ -169,6 +196,10 @@ def build(name, feats):
                 cells_g.setdefault('%d_%d' % (i, j), []).append(entry)
         rows_n += 1
     d = os.path.join(OUT, name.lower().replace(' ', '_'))
+    old = os.path.join(d, 'meta.json')
+    was = json.load(open(old))['parcels'] if os.path.exists(old) else 0
+    if rows_n < was * 0.9:
+        raise SystemExit(f'{name}: {rows_n} parcels, down from {was}; keeping the earlier copy')
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(os.path.join(d, 'g')); os.makedirs(os.path.join(d, 'a'))
     size = 0
@@ -182,6 +213,7 @@ def build(name, feats):
     json.dump(big, open(os.path.join(d, 'big.json'), 'w'), separators=(',', ':'))
     meta = {'county': name, 'big': len(big), 'cell': CELL, 'cells': sorted(cells_g), 'bounds': [round(x, 5) for x in bnds], 'uses': uses, 'parcels': rows_n,
             'stateCopy': datetime.datetime.fromtimestamp(newest / 1000, datetime.timezone.utc).strftime('%Y-%m-%d') if newest else None,
+            'source': 'county' if name in county_sources.NAMES else 'state', 'dateLabel': county_sources.DATE_LABEL.get(name, 'Last sale'),
             'built': datetime.date.today().isoformat()}
     json.dump(meta, open(os.path.join(d, 'meta.json'), 'w'), separators=(',', ':'))
     print(f'{name}: {rows_n} parcels, {len(cells_g)} cells, {len(big)} big tracts, {dropped} placeholder dropped, outlines {size / 1e6:.1f} MB, details {asize / 1e6:.1f} MB (before gzip)', flush=True)
@@ -194,7 +226,7 @@ def write_index():
         fn = os.path.join(OUT, d, 'meta.json')
         if os.path.exists(fn):
             m = json.load(open(fn))
-            out.append({'dir': d, 'county': m['county'], 'bounds': m['bounds'], 'parcels': m['parcels'], 'built': m['built'], 'stateCopy': m['stateCopy']})
+            out.append({'dir': d, 'county': m['county'], 'bounds': m['bounds'], 'parcels': m['parcels'], 'built': m['built'], 'stateCopy': m['stateCopy'], 'source': m.get('source', 'state')})
     json.dump(out, open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))
 
 
@@ -214,8 +246,7 @@ def main(names):
             print(f'{n}: already built today, skipping', flush=True)
             continue
         try:
-            feats, _ = fetch_county(n)
-            build(n, feats)
+            build(n, county_sources.fetch(n, CACHE) if n in county_sources.NAMES else fetch_county(n)[0])
         except SystemExit as e:
             failed.append(n); print(e, flush=True)
         except Exception as e:
@@ -228,4 +259,4 @@ def main(names):
 
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if a != '--force']
-    main(COUNTIES if args == ['--regions'] else args)
+    main(COUNTIES if args == ['--regions'] else county_sources.NAMES if args == ['--county-direct'] else args)

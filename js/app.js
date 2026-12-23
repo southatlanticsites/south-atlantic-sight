@@ -328,18 +328,77 @@
           if (!q) continue;
           const sm = /^(\d{4})-(\d{2})$/.exec(q[9] || '');
           const a = { parno: q[0], ownname: q[1], siteadd: q[2], scity: q[3], mailadd: q[4], gisacres: q[5], parval: q[6], landval: q[7], improvval: q[8],
-            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county, transfdate: null };
-          return { a: a, rings: rings, built: m.built, stateCopy: m.stateCopy };
+            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county, dateLabel: m.dateLabel, transfdate: null };
+          return { a: a, rings: rings, built: m.built, source: m.source, c: c };
         }
       }
       return null;
     }
+    // Six counties come straight from the county (Mike, 2026-12-23). Five have a live service, asked first on every click; the hosted copy is the
+    // fallback. Johnston only posts a download, so its hosted copy (rebuilt weekly from that download) is the county data.
+    // Field names must match scripts/county_sources.py.
+    const jn = (...v) => v.map(x => String(x == null ? '' : x).trim().replace(/\s+/g, ' ')).filter(Boolean).join(', ');
+    const sp = (...v) => jn(...v).replace(/, /g, ' ');
+    const okDate = v => { const t = typeof v === 'string' ? Date.parse(v.slice(0, 10)) : v; return typeof t === 'number' && isFinite(t) && t > -2.1e12 && t <= Date.now() + 864e5 ? t : null; };
+    const semi = v => String(v || '').replace(/;\s*/g, '; ');
+    const NHC = 'https://gis.nhcgov.com/server/rest/services/Layers/';
+    const COUNTY_LIVE = {
+      wake: { u: 'https://maps.wake.gov/arcgis/rest/services/Property/Parcels/MapServer/0', m: p => ({ parno: p.PIN_NUM, ownname: p.OWNER, siteadd: p.SITE_ADDRESS, scity: p.CITY_DECODE, mailadd: jn(p.ADDR1, p.ADDR2, p.ADDR3),
+        gisacres: p.CALC_AREA, parval: p.TOTAL_VALUE_ASSD, landval: p.LAND_VAL, improvval: p.BLDG_VAL, saledate: okDate(p.SALE_DATE) || okDate(p.DEED_DATE), parusedesc: p.LAND_CLASS_DECODE, structyear: p.YEAR_BUILT }) },
+      durham: { u: 'https://webgis2.durhamnc.gov/server/rest/services/PublicServices/Property/MapServer/4', m: p => ({ parno: p.PIN, ownname: semi(p.PROPERTY_OWNER), siteadd: p.LOCATION_ADDR, scity: p.PHYADDR_CITY,
+        mailadd: jn(p.OWNER_MAIL_1, p.OWNER_MAIL_2, p.OWNER_MAIL_3, p.OWNER_MAIL_CITY, p.OWNER_MAIL_STATE, p.OWNER_MAIL_ZIP), gisacres: p.CALCULATED_ACRES, parval: p.TOTAL_PROP_VALUE, landval: p.TOTAL_LAND_VALUE_ASSESSED,
+        improvval: p.TOTAL_BLDG_VALUE_ASSESSED, saledate: okDate(p.DEED_DATE), dateLabel: 'Last deed', parusedesc: p.LAND_CLASS }) },
+      guilford: { u: 'https://gcgis.guilfordcountync.gov/arcgis/rest/services/GISDV/Parcels/MapServer/0', m: p => ({ parno: p.PIN, ownname: semi(p.Owner), siteadd: p.LOCATION_ADDR, mailadd: jn(p.Mail_Address, p.Mail_City, p.Mail_State, p.Mail_Zip),
+        gisacres: p.Lot_Size, parval: p.Total_Assessed, landval: p.Total_Land_Value, improvval: p.Total_Building_Value, saledate: okDate(p.DEED_DATE), dateLabel: 'Last deed', parusedesc: p.Property_Type, structyear: p.YEAR_BUILT }) },
+      forsyth: { u: 'https://maps.co.forsyth.nc.us/arcgis/rest/services/CAD/CAD_Parcels/MapServer/0', m: p => ({ parno: p.PIN || p.TAXPIN, ownname: jn(p.CURRENTOWNERNAME1, p.CURRENTOWNERNAME2), siteadd: sp(p.PROPERTYADDRESS),
+        mailadd: jn(p.CURRENTOWNERADDRESS, p.CURRENTOWNERCITYSTZIP), gisacres: p.CALCULATEDACREAGE, parval: +p.TOTALVALUE || null, saledate: okDate(p.CURRENTDEEDDATE), dateLabel: 'Last deed', structyear: p.RESCOMYRBLT }) },
+      new_hanover: { u: NHC + 'Parcels/MapServer/0', own: NHC + 'PropertyOwners/MapServer/0', m: p => ({ parno: p.PIN, ownname: p.OWN1, siteadd: sp(p.ADRNO, p.ADRDIR, p.ADRSTR, p.ADRSUF, p.UNITNO), scity: p.CITYNAME,
+        mailadd: jn(p.OWNER_ADDR1 || sp(p.OWNER_NUM, p.OWNER_DIR, p.OWNER_STREET, p.OWNER_STREETTYPE, p.OWNER_UNITNO), p.OWNER_ADDR2, p.OWNER_ADDR3, p.OWNER_CITY, p.OWNER_STATE, p.OWNER_ZIP),
+        gisacres: p.lotAcres, parval: p.APRTOT, landval: p.APRLAND, improvval: p.APRBLDG, saledate: okDate(p.SALE_DATE) }) }
+    };
+    async function ask(url, params) {          // a slow county server must not hold up the click: give up after 8 seconds
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const d = await fetch(url + '/query?' + qs(Object.assign({ f: 'json' }, params)), { signal: ctl.signal }).then(r => r.json());
+        if (d.error) throw new Error(d.error.message);
+        return d.features || [];
+      } finally { clearTimeout(t); }
+    }
+    async function countyAt(c, lat, lng, h) {
+      const src = COUNTY_LIVE[c.dir];
+      const owner = (id, by) => ask(src.own, { where: (by || 'PARID') + "='" + String(id).replace(/'/g, "''") + "'", outFields: '*', returnGeometry: false });
+      const guess = src.own && h && h.a.parno ? owner(h.a.parno, 'MAPID').catch(() => []) : null;      // New Hanover answers slowly: ask for outline and owner together
+      const f = (await ask(src.u, { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: true, outSR: 4326, geometryPrecision: 6 }))[0];      // no record limit: with one, Wake's server answers "none"
+      if (!f) return null;
+      let p = f.attributes;
+      if (src.own) {
+        let o = guess && (await guess)[0];
+        if (!o || o.attributes.PARID !== p.PID) o = (await owner(p.PID))[0];
+        if (!o) return null;
+        p = Object.assign({}, o.attributes, { PIN: p.PIN, lotAcres: p.ACRES });
+      }
+      const a = Object.assign(src.m(p), { cntyname: c.county });
+      const id = v => String(v || '').replace(/-000$/, '');
+      if (h && id(h.a.parno) === id(a.parno)) {        // what the county leaves out (land use, Forsyth's land/building split) comes from the hosted copy
+        a.parusedesc = a.parusedesc || h.a.parusedesc; a.scity = a.scity || h.a.scity;
+        if (a.landval == null && a.improvval == null && Math.round(a.parval) === h.a.parval) { a.landval = h.a.landval; a.improvval = h.a.improvval; }
+      }
+      return { a: a, geom: f.geometry };
+    }
     async function identifyAt(lat, lng) {
+      const seq = state.clickSeq;
       await getIndex();
       const h = await hostedAt(lat, lng);
+      const tryLive = h ? (COUNTY_LIVE[h.c.dir] ? [h.c] : []) : (idx || []).filter(c => COUNTY_LIVE[c.dir] && inBox(c.bounds, lng, lat, 0));
+      if (h && seq === state.clickSeq) drawParcel({ rings: h.rings });
+      const got = (await Promise.all(tryLive.map(c => countyAt(c, lat, lng, h).catch(() => null)))).find(Boolean);
+      if (got) {
+        if (seq === state.clickSeq) drawParcel(got.geom);
+        return [{ title: 'Parcel', html: parcelHtml(got.a) + '<p class="fineprint">Live from ' + esc(got.a.cntyname) + ' County\'s own parcel records. Not a survey.</p>' }];
+      }
       if (h) {
-        drawParcel({ rings: h.rings });
-        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">Parcel lines and details come from NC OneMap, copied to this map on ' + esc(h.built) + '. Counties send updates to the state about quarterly, so recent sales and lot splits can lag. Not a survey.</p>' }];
+        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">' + (h.source === 'county' ? 'From ' + esc(h.a.cntyname) + ' County\'s own parcel records, copied to this map on ' + esc(h.built) + '.' +
+          (tryLive.length ? ' The county\'s live service did not answer just now.' : '') : 'Parcel lines and details come from NC OneMap, copied to this map on ' + esc(h.built) + '. Counties send updates to the state about quarterly, so recent sales and lot splits can lag.') + ' Not a survey.</p>' }];
       }
       try {
         const d = await arc(def.url + '/1/query', { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects',
@@ -735,7 +794,7 @@
     add('Assessed value', a.parval ? money(a.parval) : null);
     add('Land value', a.landval ? money(a.landval) : null);
     add('Building value', a.improvval ? money(a.improvval) : null);
-    add('Last sale', a.saledate ? new Date(a.saledate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) : esc(a.saledatetx || ''));
+    add(a.dateLabel || 'Last sale', a.saledate ? new Date(a.saledate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) : esc(a.saledatetx || ''));
     add('Land use', esc(a.parusedesc || ''));
     add('Year built', a.structyear ? String(a.structyear) : null);
     add('Owner mailing', esc(mail));
