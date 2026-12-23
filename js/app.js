@@ -1402,6 +1402,27 @@
   const jcWater = makeGridLayer({ id: 'water', render: 'water', grid: 'data/joco/water', minZoom: 11, reach: 0.008 });
   const water = { vis: false, subs: {} };
   function waterStyle(kind, d) { return { clickable: false, strokeColor: '#2563EB', strokeOpacity: 0.85, strokeWeight: d >= 16 ? 4 : d >= 8 ? 3 : 2 }; }
+  // fire hydrants stand in for mains where the utility publishes none (shown with the water lines)
+  const HSRC = window.SIGHT_HYDRANTS || [], HYD_ZOOM = 15;
+  function hydrantStyle() { return { clickable: false, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 3.2, fillColor: '#2563EB', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 1.2 } }; }
+  function nearestPointFt(gj, lat, lng) {
+    const [px, py] = worldPx(lat, lng);
+    let best = null;
+    (gj.features || []).forEach(f => {
+      const g = f.geometry; if (!g || g.type !== 'Point') return;
+      const w = worldPx(g.coordinates[1], g.coordinates[0]), d = Math.hypot(w[0] - px, w[1] - py);
+      if (best == null || d < best) best = d;
+    });
+    return best == null ? null : best * (40075016.686 / 256) * Math.cos(lat * Math.PI / 180) * 3.28084;
+  }
+  async function hydrantNearest(lat, lng) {
+    const R = SEWER_REACH, out = [];
+    await Promise.all(HSRC.filter(s => sHit(s, lng - R, lat - R, lng + R, lat + R)).map(src =>
+      arc(src.u + '/query', { where: src.w || '1=1', geometry: [lng - R, lat - R, lng + R, lat + R].join(','), geometryType: 'esriGeometryEnvelope', inSR: 4326,
+        spatialRel: 'esriSpatialRelIntersects', outSR: 4326, f: 'geojson', resultRecordCount: 2000, geometryPrecision: 6 })
+        .then(gj => { const ft = nearestPointFt(gj, lat, lng); if (ft != null) out.push({ ft: ft, src: src.n }); }).catch(() => {})));
+    return out.sort((a, b) => a.ft - b.ft)[0] || null;
+  }
   async function waterNearest(lat, lng) {
     const R = SEWER_REACH, cands = [];
     const srcs = WSRC.filter(s => sHit(s, lng - R, lat - R, lng + R, lat + R));
@@ -1415,13 +1436,17 @@
       const p = jcWater.meta().props[b.c] || [];
       cands.push({ ft: b.ft, util: 'Johnston County Public Utilities', d: p[1], m: p[2], y: p[3] });
     }).catch(() => {}));
+    let hyd = null;
+    jobs.push(hydrantNearest(lat, lng).then(h => { hyd = h; }));
     await Promise.all(jobs);
     const ok = cands.filter(c => !c.err).sort((a, b) => a.ft - b.ft), errs = cands.filter(c => c.err).map(c => c.err);
+    const hydLine = h => '<p class="sublead">Nearest public fire hydrant: about ' + num(Math.max(10, Math.round(h.ft / 10) * 10)) + ' feet away (' + esc(h.src) + '). A public hydrant sits on a public water main, so a main runs close to it; its size is not published.</p>';
     const foot = '<p class="fineprint">From each utility\'s public water map. Pressure, fire flow, capacity and permission to connect have to be confirmed with the utility. Private lines are not shown.' +
       (errs.length ? ' Not responding just now: ' + esc(Array.from(new Set(errs)).join('; ')) + '.' : '') + '</p>';
+    if (!ok.length && hyd) return [{ title: 'Public water (from fire hydrants)', html: '<p class="lead">Water main near a hydrant about ' + num(Math.max(10, Math.round(hyd.ft / 10) * 10)) + ' feet away</p>' + hydLine(hyd) + foot }];
     if (!ok.length) {
       const covered = srcs.length || gridCovers(jcWater, lat, lng);
-      return [{ title: 'Public water', html: '<p class="sublead">' + (covered ? 'No mapped public water main within about 2,000 feet.' : 'No public water map is loaded for this area yet. Raleigh Water, Durham, Greensboro, Burlington, CFPUA (Wilmington), Fayetteville PWC and several other utilities do not publish theirs.') + '</p>' + foot }];
+      return [{ title: 'Public water', html: '<p class="sublead">' + (covered ? 'No mapped public water main within about 2,000 feet.' : 'No public water map is loaded for this area yet. Raleigh Water, Durham, Greensboro, Burlington, CFPUA (Wilmington), Fayetteville PWC and several other utilities do not publish their mains (Durham, Garner, Burlington and Wilmington hydrants are shown instead where available).') + '</p>' + foot }];
     }
     const c = ok[0], mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 3.28084, at = c.ft <= Math.max(12, 10 * mpp);
     const rows = [['Utility', c.util], ['Diameter (in)', c.d], ['Material', c.m], ['Year installed', c.y]]
@@ -1430,12 +1455,23 @@
     ok.slice(1).forEach(o => { if (o.util !== c.util && others.length < 2 && !others.some(x => x.util === o.util)) others.push(o); });
     return [{ title: at ? 'Public water main' : 'Nearest public water main', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + 'water main') + '</p>' +
       '<p class="sublead">' + (at ? 'At this spot' : 'About ' + num(Math.round(c.ft / 10) * 10) + ' feet away, straight line') + '</p><dl>' + rows + '</dl>' +
-      (c.ft > 1000 ? '<p class="sublead">Some utilities (Raleigh Water, Durham, Greensboro, Burlington, CFPUA, Fayetteville PWC and others) do not publish their water maps, so a closer main may exist.</p>' : '') +
+      (hyd && hyd.ft < c.ft - 50 ? hydLine(hyd) : c.ft > 1000 ? '<p class="sublead">Some utilities (Raleigh Water, Durham, Greensboro, Burlington, CFPUA, Fayetteville PWC and others) do not publish their water maps, so a closer main may exist.</p>' : '') +
       (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', about ' + num(Math.round(o.ft / 10) * 10) + ' ft').join('; ') + '</p>' : '') + foot }];
   }
   H.water = {
     show() { water.vis = true; jcWater.show(); this.refresh(); },
     hide() { water.vis = false; jcWater.hide(); Object.keys(water.subs).forEach(i => { const s = water.subs[i]; if (s.on) { s.h.hide(); s.on = false; } }); },
+    hydrants(z, sw, ne) {
+      const hh = HSRC.map((s, i) => ({ s: s, i: 'h' + i })).filter(o => sHit(o.s, sw.lng(), sw.lat(), ne.lng(), ne.lat()));
+      const show = z >= HYD_ZOOM ? hh : [], want = new Set(show.map(o => o.i));
+      Object.keys(water.subs).filter(k => k[0] === 'h').forEach(k => { const s = water.subs[k]; if (s.on && !want.has(k)) { s.h.hide(); s.on = false; } });
+      show.forEach(o => {
+        let sub = water.subs[o.i];
+        if (!sub) sub = water.subs[o.i] = { on: false, h: makeSewerSource(o.s, hydrantStyle, 'water', 'hydrant') };
+        if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
+      });
+      return hh.map(o => o.s.n);
+    },
     refresh() {
       if (!water.vis) return;
       const z = map.getZoom(), b = map.getBounds();
@@ -1444,15 +1480,17 @@
       const hits = WSRC.map((s, i) => ({ s: s, i: i })).filter(o => sHit(o.s, sw.lng(), sw.lat(), ne.lng(), ne.lat()));
       const show = z >= SEWER_ZOOM ? hits : [];
       const want = new Set(show.map(o => o.i));
-      Object.keys(water.subs).forEach(i => { const s = water.subs[i]; if (s.on && !want.has(+i)) { s.h.hide(); s.on = false; } });
+      Object.keys(water.subs).filter(k => k[0] !== 'h').forEach(i => { const s = water.subs[i]; if (s.on && !want.has(+i)) { s.h.hide(); s.on = false; } });
       show.forEach(o => {
         let sub = water.subs[o.i];
         if (!sub) sub = water.subs[o.i] = { on: false, h: makeSewerSource(o.s, waterStyle, 'water', 'water') };
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
+      const hnames = this.hydrants(z, sw, ne);
       const names = Array.from(new Set(hits.map(o => o.s.n)));
-      rowState('water', !names.length ? 'No city or town water map in this view (Johnston County mains show where available).' :
-        (z >= SEWER_ZOOM ? 'In this view: ' : 'Zoom in to see mains from: ') + names.join('; ') + '.', 'info');
+      rowState('water', !names.length && !hnames.length ? 'No city or town water map in this view (Johnston County mains show where available).' :
+        (names.length ? (z >= SEWER_ZOOM ? 'In this view: ' : 'Zoom in to see mains from: ') + names.join('; ') + '. ' : '') +
+        (hnames.length ? (z >= HYD_ZOOM ? 'Fire hydrants (mains not published): ' : 'Zoom 15+ for fire hydrants from: ') + hnames.join('; ') + '.' : ''), 'info');
     },
     identify(lat, lng) { return [{ local: () => waterNearest(lat, lng) }]; }
   };
@@ -1470,7 +1508,7 @@
     if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('listings') && !window.matchMedia('(max-width:760px)').matches) parts.push('<h4>SAS listings</h4>' + Object.keys(TYPE_COLOR).map(c => '<div class="row"><i class="dot" style="background:' + TYPE_COLOR[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
-    if (on.has('water')) parts.push('<h4>Water lines</h4><div class="row"><i style="background:#2563EB;height:3px"></i>Public water main</div><p>Thicker lines are larger mains. Zoom 14+ to see them.</p>');
+    if (on.has('water')) parts.push('<h4>Water lines</h4><div class="row"><i style="background:#2563EB;height:3px"></i>Public water main</div><div class="row"><i class="dot" style="background:#2563EB"></i>Fire hydrant (where mains are not published)</div><p>Thicker lines are larger mains. Zoom 14+ for mains, 15+ for hydrants.</p>');
     box.hidden = !parts.length;
     box.innerHTML = parts.slice(0, 2).join('<div style="height:8px"></div>');
   }

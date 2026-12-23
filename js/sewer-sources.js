@@ -1,10 +1,13 @@
 // Public sewer pipe layers, one entry per utility layer. Found through the public ArcGIS catalog and the
 // utilities' own servers, each tested (Nov 2026). Johnston County Public Utilities is self-hosted (data/joco/sewer).
 // n utility, u layer, k g=gravity / f=force main, b bounding box, w filter, f field names: d diameter, m material, y year/date, o owner
-// Not public (login required) when checked: Durham, Burlington, Greenville/Pitt, Fuquay-Varina, Spring Lake.
+// Not public (login required) when checked: Durham, Burlington, Greenville/Pitt, Spring Lake. Fuquay-Varina became public by Dec 2026
+// (its Cloudflare blocks LIKE filters: keep its filters to plain = and AND).
 // No public pipe map: Cape Fear Public Utility Authority (Wilmington, New Hanover), Fayetteville PWC (maps on request), Pender County.
 // Not found as public services: Greensboro, High Point, Clayton, Graham, Reidsville, Roxboro, Benson, Hillsborough, Winston-Salem.
 window.SIGHT_SEWER = [
+  { n: 'Town of Fuquay-Varina', u: 'https://gis1.fuquay-varina.org/server/rest/services/Public/All_Utilities/MapServer/25', k: 'g', b: [-78.84, 35.54, -78.69, 35.672], w: "ownedby = 'FV' AND ssgravityline_subtype = 1", f: { d: 'diameter', m: 'material', y: 'year_built' } },
+  { n: 'Town of Fuquay-Varina', u: 'https://gis1.fuquay-varina.org/server/rest/services/Public/All_Utilities/MapServer/24', k: 'f', b: [-78.83, 35.54, -78.7, 35.67], w: "ownedby = 'FV' AND ssforcedline_subtype = 1", f: { d: 'diameter', m: 'material', y: 'year_built' } },
   { n: 'Raleigh Water (Raleigh, Garner, Wake Forest, Knightdale, Wendell, Zebulon, Rolesville)', u: 'https://maps.raleighnc.gov/arcgis/rest/services/PublicUtility/SewerExternal/MapServer/3', k: 'g', b: [-78.83, 35.63, -78.25, 36.03], f: { d: 'DIAMETER', m: 'MATERIAL', y: 'INSTALLDATE' } },
   { n: 'Raleigh Water (Raleigh, Garner, Wake Forest, Knightdale, Wendell, Zebulon, Rolesville)', u: 'https://maps.raleighnc.gov/arcgis/rest/services/PublicUtility/SewerExternal/MapServer/2', k: 'f', b: [-78.82, 35.63, -78.28, 36.01], f: { d: 'DIAMETER', m: 'MATERIAL', y: 'INSTALLDATE' } },
   { n: 'Town of Cary (Cary, Morrisville, Wake RTP)', u: 'https://services2.arcgis.com/l4TwMwwoiuEVRPw9/arcgis/rest/services/GravityMainsAGOL_View/FeatureServer/1', k: 'g', b: [-78.96, 35.64, -78.72, 35.91], w: "STATUS = 'Existing'", f: { d: 'DIAMETER', y: 'INSTALLDATE' } },

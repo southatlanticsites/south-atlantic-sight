@@ -1,7 +1,9 @@
 // Public water main layers, one entry per utility layer (tested Nov 2026). Johnston County Public Utilities is
 // self-hosted (data/joco/water). Same fields as sewer-sources.js: n, u, b, w filter, f {d diameter, m material, y year, o owner}.
-// Not public: Raleigh Water (login required), Durham, Greensboro, Burlington, CFPUA, Fayetteville PWC, Fuquay-Varina, Holly Springs.
+// Not public (Dec 2026): Raleigh Water (login required), Durham (login required), Greensboro, Burlington, CFPUA, Fayetteville PWC, Holly Springs.
+// Fuquay-Varina's server is behind Cloudflare, which blocks LIKE filters: keep its filters to plain = and AND.
 window.SIGHT_WATER = [
+  { n: 'Town of Fuquay-Varina', u: 'https://gis1.fuquay-varina.org/server/rest/services/Public/All_Utilities/MapServer/15', b: [-78.87, 35.52, -78.64, 35.673], w: "ownedby = 'FV' AND wline_subtype = 1 AND diameter >= 2", f: { d: 'diameter', m: 'material', y: 'year_built' } },
   { n: 'Town of Cary (Cary, Morrisville, Wake RTP)', u: 'https://maps-apis.carync.gov/server/rest/services/Infrastructure/WaterDistribution/MapServer/24', b: [-78.952, 35.649, -78.725, 35.9], f: { d: 'DIAMETER', m: 'MATERIAL', y: 'INSTALLDATE' } },
   { n: 'Town of Apex', u: 'https://gis.apexnc.org/server/rest/services/Operational/Apex_WaterSystem/MapServer/13', b: [-78.964, 35.666, -78.799, 35.781], w: 'ACTIVEFLAG IS NULL OR ACTIVEFLAG <> 0', f: { d: 'DIAMETER', m: 'MATERIAL', y: 'INSTALL_YR' } },
   { n: 'Orange County utilities map', u: 'https://gis.orangecountync.gov/arcgis/rest/services/AGOL/Utilities/MapServer/3', b: [-79.368, 35.857, -78.982, 36.175], f: { d: 'Pipe_Size', m: 'MATERIAL', o: 'Utility_Co' } },
@@ -22,4 +24,13 @@ window.SIGHT_WATER = [
   { n: 'City of Eden', u: 'https://services3.arcgis.com/e3NxHWC9V2lElNX2/arcgis/rest/services/Eden_Utility_Map_WFL1/FeatureServer/6', b: [-79.797, 36.471, -79.627, 36.545], f: { d: 'PipeSize', m: 'PipeMateri', y: 'DateInstal' } },
   { n: 'Onslow Water and Sewer Authority (ONWASA)', u: 'https://services7.arcgis.com/RLKshC6KfXm2kCVy/arcgis/rest/services/ONWASA_Water_Mains/FeatureServer/0', b: [-77.687, 34.433, -77.104, 34.974], f: { d: 'DIAMETER', m: 'MATERIAL', y: 'INSTALLDAT' } },
   { n: 'City of Jacksonville', u: 'https://services3.arcgis.com/16nyMR1mdhEaLG41/arcgis/rest/services/Onslow_County_Water_and_Wastewater/FeatureServer/8', b: [-77.528, 34.732, -77.345, 34.882], f: { d: 'LINE_SIZE', m: 'MATERIAL', y: 'INSTALL_DATE' } }
+];
+
+// Fire hydrants where the utility publishes no water mains. A public hydrant sits on a public water main, so it shows
+// where mains run (size unknown). Each from the city or town's own public service (checked Dec 2026).
+window.SIGHT_HYDRANTS = [
+  { n: 'City of Durham fire hydrants', u: 'https://webgis2.durhamnc.gov/server/rest/services/PublicWorksServices/FireFlow2/MapServer/2', b: [-79.02, 35.86, -78.7, 36.14], f: {} },
+  { n: 'Town of Garner fire hydrants (Raleigh Water mains)', u: 'https://services1.arcgis.com/o3ok0s2woZDh8Saq/arcgis/rest/services/GarnerHydrants2025/FeatureServer/0', b: [-78.72, 35.6, -78.52, 35.76], f: {} },
+  { n: 'City of Burlington fire hydrants', u: 'https://maps.regisnc.org/arcgis/rest/services/Burl/BurlFireWorks/MapServer/0', b: [-79.6, 36.03, -79.37, 36.16], f: {} },
+  { n: 'CFPUA fire hydrants (City of Wilmington copy, last edited 2021)', u: 'https://services1.arcgis.com/GwaLJVJq0Y6voqEc/arcgis/rest/services/CFPUA_Hydrant_Map/FeatureServer/0', b: [-78.01, 34.08, -77.74, 34.38], f: {} }
 ];
