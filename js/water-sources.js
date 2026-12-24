@@ -1,7 +1,7 @@
 // Public water main layers, one entry per utility layer (tested Nov 2026). Johnston County Public Utilities is
 // self-hosted (data/joco/water). Same fields as sewer-sources.js: n, u, b, w filter, f {d diameter, m material, y year, o owner}.
 // Not public (Dec 2026): Raleigh Water and Durham (login required), Charlotte Water, Winston-Salem/Forsyth, High Point, CFPUA, Greenville Utilities.
-// Greensboro's own server has mains but does not answer from ordinary networks; its hydrants come from its ArcGIS Online copy.
+// Greensboro is self-hosted (data/gso, weekly): its server does not answer from many ordinary networks.
 // geo.forsythco.com is Forsyth County, GEORGIA: never use it for Winston-Salem.
 // Fuquay-Varina's server is behind Cloudflare, which blocks LIKE filters: keep its filters to plain = and AND.
 window.SIGHT_WATER = [
@@ -109,7 +109,6 @@ window.SIGHT_HYDRANTS = [
   { n: 'Town of Garner fire hydrants (Raleigh Water mains)', u: 'https://services1.arcgis.com/o3ok0s2woZDh8Saq/arcgis/rest/services/GarnerHydrants2025/FeatureServer/0', b: [-78.72, 35.6, -78.52, 35.76], f: {} },
   { n: 'Winston-Salem/Forsyth County Utilities fire hydrants', u: 'https://maps.co.forsyth.nc.us/arcgis/rest/services/Hydrant/Hydrants_Utilities/MapServer/0', b: [-80.509, 35.97, -80.012, 36.269], f: {} },
   { n: 'Pitt County fire hydrants (Greenville Utilities and others, City of Greenville map)', u: 'https://services2.arcgis.com/VSBiNLpPiT129XQl/arcgis/rest/services/hydrants/FeatureServer/0', b: [-77.685, 35.339, -77.081, 35.825], f: {} },
-  { n: 'City of Greensboro fire hydrants', u: 'https://services1.arcgis.com/A7KFW0gHh8qBaXk3/arcgis/rest/services/Hydrant_Flow___20_PSI_FWX_GFD/FeatureServer/1', b: [-80.167, 35.776, -79.371, 36.298], f: {} },
   { n: 'City of High Point fire hydrants (Guilford County map, 2023)', u: 'https://services5.arcgis.com/RR1v7NWFfwk98pUn/arcgis/rest/services/Guilford_County_Hydrants/FeatureServer/30', b: [-80.116, 35.907, -79.9, 36.101], f: {} },
   { n: 'City of Gastonia fire hydrants', u: 'https://cogserver.gastonianc.gov/serverweb/rest/services/Water/HydrantsCallCenter/MapServer/0', b: [-81.273, 35.155, -81.052, 35.335], w: "SERVSTAT IS NULL OR SERVSTAT = 'I'", f: {} },
   { n: 'City of Mount Holly fire hydrants', u: 'https://services7.arcgis.com/R3hvotzf6HmfdzVd/arcgis/rest/services/FIRE_FireHydrants1/FeatureServer/3', b: [-81.086, 35.255, -80.923, 35.374], f: {} },

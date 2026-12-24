@@ -134,7 +134,7 @@
     // the one-link page (map/hub.js) sets up layers for this person before the map loads
     if (window.SIGHT_BEFORE_APP) { try { await window.SIGHT_BEFORE_APP(S); } catch (e) { console.error('hub', e); } }
     const s = document.createElement('script');
-    s.src = 'js/app.js?v=31';
+    s.src = 'js/app.js?v=32';
     document.body.appendChild(s);
   }
 

@@ -1320,6 +1320,12 @@
   const jcSewerDef = { id: 'sewer', render: 'sewer', grid: 'data/joco/sewer', minZoom: 11, reach: 0.008,
     hitFilter: c => { const m = jcSewer.meta(), p = m && m.props[c]; return !!p && /Gravity|Force/.test(p[0] || ''); } };
   const jcSewer = makeGridLayer(jcSewerDef);
+  const gsoSewer = makeGridLayer({ id: 'sewer', render: 'sewer', grid: 'data/gso/sewer', minZoom: 12, reach: 0.008 });
+  // self-hosted pipe maps: Johnston County posts downloads; Greensboro's server does not answer from many networks
+  const JC_BOX = [-78.73, 35.25, -78.06, 35.83], GSO_BOX = [-80.05, 35.86, -79.55, 36.29];
+  const SGRID = [{ g: jcSewer, n: 'Johnston County Public Utilities', b: JC_BOX }, { g: gsoSewer, n: 'City of Greensboro', b: GSO_BOX, own: 4 }];
+  const inB = (b, lat, lng) => lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3];
+  const gridUtil = (s, p) => s.own && p[s.own] ? p[s.own] + ' (via ' + s.n + ')' : s.n;
   const sewer = { vis: false, subs: {} };
   const sVal = (a, f) => f && a[f] != null && String(a[f]).trim() !== '' ? a[f] : null;
   const sDiam = v => { const n = parseFloat(v); return isFinite(n) && n > 0 && n < 97 ? n : null; };
@@ -1450,11 +1456,11 @@
       .then(gj => { const b = nearestInGeoJson(gj, lat, lng); if (b) cands.push({ ft: b.ft, util: sVal(b.a, src.f.o) ? String(sVal(b.a, src.f.o)).trim() + ' (via ' + src.n + ')' : src.n,
         kind: sKind(src, b.a), d: sDiam(sVal(b.a, src.f.d)), m: sVal(b.a, src.f.m), y: sYear(sVal(b.a, src.f.y)) }); })
       .catch(() => cands.push({ err: src.n })));
-    jobs.push(jcSewer.nearest(lat, lng, 0.008).then(b => {
+    SGRID.filter(s => inB(s.b, lat, lng)).forEach(s => jobs.push(s.g.nearest(lat, lng, 0.008).then(b => {
       if (!b) return;
-      const p = jcSewer.meta().props[b.c] || [];
-      cands.push({ ft: b.ft, util: 'Johnston County Public Utilities', kind: /Force/.test(p[0] || '') ? 'f' : 'g', d: p[1], m: p[2], y: p[3] });
-    }).catch(() => {}));
+      const p = s.g.meta().props[b.c] || [];
+      cands.push({ ft: b.ft, util: gridUtil(s, p), kind: /Force/.test(p[0] || '') ? 'f' : 'g', d: p[1], m: p[2], y: p[3] });
+    }).catch(() => {})));
     const areaP = sAreaNote(lat, lng), area04P = sewerAreaNote(lat, lng);
     await Promise.all(jobs);
     const area = await areaP, area04 = await area04P;
@@ -1463,7 +1469,7 @@
       (errs.length ? ' Not responding just now: ' + esc(Array.from(new Set(errs)).join('; ')) + '.' : '') + '</p>';
     if (!ok.length && area) return [{ title: 'Public sewer', html: '<p class="sublead">No mapped public sewer line within about 2,000 feet.</p>' + area.html + foot }];
     if (!ok.length) {
-      const covered = srcs.length || gridCovers(jcSewer, lat, lng);
+      const covered = srcs.length || SGRID.some(s => gridCovers(s.g, lat, lng));
       return [{ title: 'Public sewer', html: '<p class="sublead">' + (covered ? 'No mapped public sewer line within about 2,000 feet.' : 'No utility here publishes a sewer pipe map. That does not mean there is no sewer: ask the town or county utility.') + '</p>' + area04 + foot }];
     }
     const c = ok[0], mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 3.28084, at = c.ft <= Math.max(12, 10 * mpp);
@@ -1474,12 +1480,12 @@
     return [{ title: at && !c.within ? 'Public sewer line' : 'Nearest public sewer line', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + (c.kind === 'f' ? 'force main' : 'gravity sewer')) + '</p>' +
       '<p class="sublead">' + (at && !c.within ? 'At this spot' : utilFt(c)) + '</p><dl>' + rows + '</dl>' +
       (area ? area.html : '') +
-      (c.ft > 1000 ? area04 + '<p class="sublead">Some utilities (Charlotte, Durham, Greensboro, Winston-Salem, High Point, Wilmington and others) do not publish their sewer maps, so a closer line may exist. Check with the town.</p>' : '') +
+      (c.ft > 1000 ? area04 + '<p class="sublead">Some utilities (Charlotte, Durham, Winston-Salem, High Point, Wilmington and others) do not publish their sewer maps, so a closer line may exist. Check with the town.</p>' : '') +
       (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', ' + utilShort(o)).join('; ') + '</p>' : '') + foot }];
   }
   H.sewer = {
-    show() { sewer.vis = true; jcSewer.show(); sAreaShow(true); this.refresh(); },
-    hide() { sewer.vis = false; jcSewer.hide(); sAreaShow(false); Object.keys(sewer.subs).forEach(i => { const s = sewer.subs[i]; if (s.on) { s.h.hide(); s.on = false; } }); },
+    show() { sewer.vis = true; SGRID.forEach(s => s.g.show()); sAreaShow(true); this.refresh(); },
+    hide() { sewer.vis = false; SGRID.forEach(s => s.g.hide()); sAreaShow(false); Object.keys(sewer.subs).forEach(i => { const s = sewer.subs[i]; if (s.on) { s.h.hide(); s.on = false; } }); },
     refresh() {
       if (!sewer.vis) return;
       const z = map.getZoom(), b = map.getBounds();
@@ -1494,7 +1500,7 @@
         if (!sub) sub = sewer.subs[o.i] = { on: false, h: o.s.x ? makeServerDrawn(o.s, 'sewer') : makeSewerSource(o.s) };
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
-      const names = Array.from(new Set(hits.map(o => o.s.n)));
+      const names = Array.from(new Set(hits.map(o => o.s.n).concat(SGRID.filter(s => sHit(s, sw.lng(), sw.lat(), ne.lng(), ne.lat())).map(s => s.n))));
       rowState('sewer', !names.length ? 'No utility in this view publishes a sewer pipe map.' :
         (z >= SEWER_ZOOM ? 'In this view: ' : 'Zoom in to see pipes from: ') + names.join('; ') + '.', 'info');
     },
@@ -1512,6 +1518,8 @@
   // ------------------------------------------------------------------ water lines (same machinery as sewer)
   const WSRC = window.SIGHT_WATER || [];
   const jcWater = makeGridLayer({ id: 'water', render: 'water', grid: 'data/joco/water', minZoom: 11, reach: 0.008 });
+  const gsoWater = makeGridLayer({ id: 'water', render: 'water', grid: 'data/gso/water', minZoom: 12, reach: 0.008 });
+  const WGRID = [{ g: jcWater, n: 'Johnston County Public Utilities', b: JC_BOX }, { g: gsoWater, n: 'City of Greensboro', b: GSO_BOX, own: 4 }];
   const water = { vis: false, subs: {} };
   function waterStyle(kind, d) { return { clickable: false, strokeColor: '#2563EB', strokeOpacity: 0.85, strokeWeight: d >= 16 ? 4 : d >= 8 ? 3 : 2 }; }
   // fire hydrants stand in for mains where the utility publishes none (shown with the water lines)
@@ -1544,11 +1552,11 @@
       .then(gj => { const b = nearestInGeoJson(gj, lat, lng); if (b) cands.push({ ft: b.ft, util: sVal(b.a, src.f.o) ? String(sVal(b.a, src.f.o)).trim() + ' (via ' + src.n + ')' : src.n,
         d: sDiam(sVal(b.a, src.f.d)), m: sVal(b.a, src.f.m), y: sYear(sVal(b.a, src.f.y)) }); })
       .catch(() => cands.push({ err: src.n })));
-    jobs.push(jcWater.nearest(lat, lng, 0.008).then(b => {
+    WGRID.filter(s => inB(s.b, lat, lng)).forEach(s => jobs.push(s.g.nearest(lat, lng, 0.008).then(b => {
       if (!b) return;
-      const p = jcWater.meta().props[b.c] || [];
-      cands.push({ ft: b.ft, util: 'Johnston County Public Utilities', d: p[1], m: p[2], y: p[3] });
-    }).catch(() => {}));
+      const p = s.g.meta().props[b.c] || [];
+      cands.push({ ft: b.ft, util: gridUtil(s, p), d: p[1], m: p[2], y: p[3] });
+    }).catch(() => {})));
     let hyd = null;
     jobs.push(quick(hydrantNearest(lat, lng)).then(h => { hyd = h; }).catch(() => {}));
     const areaP = waterAreaNote(lat, lng);
@@ -1560,7 +1568,7 @@
       (errs.length ? ' Not responding just now: ' + esc(Array.from(new Set(errs)).join('; ')) + '.' : '') + '</p>';
     if (!ok.length && hyd) return [{ title: 'Public water (from fire hydrants)', html: '<p class="lead">Water main near a hydrant about ' + num(Math.max(10, Math.round(hyd.ft / 10) * 10)) + ' feet away</p>' + hydLine(hyd) + area + foot }];
     if (!ok.length) {
-      const covered = srcs.length || gridCovers(jcWater, lat, lng);
+      const covered = srcs.length || WGRID.some(s => gridCovers(s.g, lat, lng));
       return [{ title: 'Public water', html: '<p class="sublead">' + (covered ? 'No mapped public water main within about 2,000 feet.' : 'No utility here publishes a water main map.') + '</p>' + area + foot }];
     }
     const c = ok[0], mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 3.28084, at = c.ft <= Math.max(12, 10 * mpp);
@@ -1570,12 +1578,12 @@
     ok.slice(1).forEach(o => { if (o.util !== c.util && others.length < 2 && !others.some(x => x.util === o.util)) others.push(o); });
     return [{ title: at && !c.within ? 'Public water main' : 'Nearest public water main', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + 'water main') + '</p>' +
       '<p class="sublead">' + (at && !c.within ? 'At this spot' : utilFt(c)) + '</p><dl>' + rows + '</dl>' +
-      (hyd && hyd.ft < c.ft - 50 ? hydLine(hyd) : c.ft > 1000 ? '<p class="sublead">Some utilities (Raleigh Water, Charlotte, Durham, Greensboro, Winston-Salem, High Point, Wilmington and others) do not publish their water maps, so a closer main may exist.</p>' : '') + area +
+      (hyd && hyd.ft < c.ft - 50 ? hydLine(hyd) : c.ft > 1000 ? '<p class="sublead">Some utilities (Raleigh Water, Charlotte, Durham, Winston-Salem, High Point, Wilmington and others) do not publish their water maps, so a closer main may exist.</p>' : '') + area +
       (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', ' + utilShort(o)).join('; ') + '</p>' : '') + foot }];
   }
   H.water = {
-    show() { water.vis = true; jcWater.show(); this.refresh(); },
-    hide() { water.vis = false; jcWater.hide(); Object.keys(water.subs).forEach(i => { const s = water.subs[i]; if (s.on) { s.h.hide(); s.on = false; } }); },
+    show() { water.vis = true; WGRID.forEach(s => s.g.show()); this.refresh(); },
+    hide() { water.vis = false; WGRID.forEach(s => s.g.hide()); Object.keys(water.subs).forEach(i => { const s = water.subs[i]; if (s.on) { s.h.hide(); s.on = false; } }); },
     hydrants(z, sw, ne) {
       const hh = HSRC.map((s, i) => ({ s: s, i: 'h' + i })).filter(o => sHit(o.s, sw.lng(), sw.lat(), ne.lng(), ne.lat()));
       const show = z >= HYD_ZOOM ? hh : [], want = new Set(show.map(o => o.i));
@@ -1602,7 +1610,7 @@
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
       const hnames = this.hydrants(z, sw, ne);
-      const names = Array.from(new Set(hits.map(o => o.s.n)));
+      const names = Array.from(new Set(hits.map(o => o.s.n).concat(WGRID.filter(s => sHit(s, sw.lng(), sw.lat(), ne.lng(), ne.lat())).map(s => s.n))));
       rowState('water', !names.length && !hnames.length ? 'No utility in this view publishes a water main map. Turn on "Water service areas" to see who serves it.' :
         (names.length ? (z >= SEWER_ZOOM ? 'In this view: ' : 'Zoom in to see mains from: ') + names.join('; ') + '. ' : '') +
         (hnames.length ? (z >= HYD_ZOOM ? 'Fire hydrants (mains not published): ' : 'Zoom 15+ for fire hydrants from: ') + hnames.join('; ') + '.' : ''), 'info');
@@ -1629,50 +1637,272 @@
   }
 
   // ------------------------------------------------------------------ search
-  function searchResults(html) { const r = $('#search-results'); r.hidden = !html; r.innerHTML = html || ''; }
-  async function runSearch(mode, q) {
-    q = q.trim();
-    if (!q) return;
-    if (mode === 'address') {
-      searchResults('<p>Searching…</p>');
-      try {
-        const r = await geocoder.geocode({ address: q, componentRestrictions: { administrativeArea: 'NC', country: 'US' } });
-        const res = r.results[0], loc = res.geometry.location;
-        searchResults('');
-        if (res.geometry.viewport && !/street_address|premise|subpremise|route|intersection/.test(res.types.join(','))) map.fitBounds(res.geometry.viewport);
-        else map.moveCamera({ center: loc, zoom: 17 });
-        google.maps.event.addListenerOnce(map, 'idle', () => handleClick(loc));
-      } catch (e) { searchResults('<p>No match in North Carolina. Check the spelling or add the town.</p>'); }
+  // Places: Google Places API (New), same key as the map. Text search uses Pro fields and suggestions use Essentials, both with monthly free allowances.
+  // Owner and Parcel ID: five counties are asked directly; NC OneMap covers the rest. Picking a result opens the spot like a click on the map.
+  const box = $('#search-results');
+  function searchResults(html) { box.hidden = !html; box.innerHTML = html || ''; box.classList.remove('picked'); }
+  const PL = 'https://places.googleapis.com/v1/', AREA_T = /^(locality|sublocality.*|neighborhood|postal_code|administrative_area.*|colloquial_area|country|school_district)$/, ADDR_T = /^(street_address|premise|subpremise|route|intersection|plus_code)$/;
+  const find = { seq: 0, token: null, timer: 0, places: [], marks: [], next: null, q: '', body: null, active: -1 };
+  async function gPlaces(path, mask, body) {
+    const r = await fetch(PL + path, { method: body ? 'POST' : 'GET', headers: Object.assign({ 'X-Goog-Api-Key': CFG.mapsKey, 'Content-Type': 'application/json' }, mask ? { 'X-Goog-FieldMask': mask } : {}), body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) throw new Error('places ' + r.status);
+    return r.json();
+  }
+  // what this person may look at: the whole map area, or a client's agreed area
+  function searchLimit() { const x = map.get('restriction'); return x && x.latLngBounds ? new google.maps.LatLngBounds(x.latLngBounds.toJSON ? x.latLngBounds.toJSON() : x.latLngBounds) : null; }
+  const rectOf = b => ({ rectangle: { low: { latitude: b.getSouthWest().lat(), longitude: b.getSouthWest().lng() }, high: { latitude: b.getNorthEast().lat(), longitude: b.getNorthEast().lng() } } });
+  // zoomed out, look across the Carolinas; zoomed in, prefer what is in view
+  const CAROLINAS = { rectangle: { low: { latitude: 32.0, longitude: -84.4 }, high: { latitude: 36.6, longitude: -75.4 } } };
+  const whereTo = () => map.getZoom() < 10 ? { locationRestriction: CAROLINAS } : { locationBias: rectOf(map.getBounds()) };
+  const otherState = a => { const m = /, ([A-Z]{2})(?: \d{5}(?:-\d{4})?)?(?:, USA)?$/.exec(a || ''); return !!m && !/^(NC|SC)$/.test(m[1]); };
+  function clearPlaces() { find.marks.forEach(m => m.setMap(null)); find.marks = []; find.places = []; find.next = null; find.active = -1; }
+  function closeSearch() { find.seq++; clearTimeout(find.timer); clearPlaces(); searchResults(''); }
+  const placeName = p => (p.displayName && p.displayName.text) || p.name0 || p.formattedAddress || 'Place';
+  const shortAddr = a => String(a || '').replace(/, (USA|United States)$/, '');
+  const isType = (p, rx) => (p.types || []).some(t => rx.test(t));
+  function goPlace(p) {
+    const loc = new google.maps.LatLng(p.location.latitude, p.location.longitude), area = isType(p, AREA_T) && !isType(p, ADDR_T);
+    if (area && p.viewport) {
+      map.fitBounds({ south: p.viewport.low.latitude, west: p.viewport.low.longitude, north: p.viewport.high.latitude, east: p.viewport.high.longitude });
       return;
     }
-    searchResults(mode === 'owner' ? '<p>Searching North Carolina parcels…</p>' : '<p>Searching all 100 counties. Parcel ID lookups on the state server can take up to a minute.</p>');
-    const safe = q.toUpperCase().replace(/'/g, "''");
-    const where = mode === 'owner' ? "ownname LIKE '" + safe + "%'" : "parno = '" + safe + "' OR altparno = '" + safe + "' OR nparno = '" + safe + "'";
-    const purl = byId.parcels.url + '/1/query';
+    const plain = isType(p, ADDR_T);
+    const extra = plain ? [] : [{ title: 'Place', html: '<p class="lead">' + esc(placeName(p)) + '</p><p class="sublead">' + esc([p.primaryTypeDisplayName && p.primaryTypeDisplayName.text, shortAddr(p.formattedAddress)].filter(Boolean).join(', ')) + '</p>' +
+      (p.businessStatus === 'CLOSED_PERMANENTLY' ? '<p class="sublead">Google lists this as permanently closed.</p>' : p.businessStatus === 'CLOSED_TEMPORARILY' ? '<p class="sublead">Google lists this as temporarily closed.</p>' : '') +
+      '<p><a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(placeName(p)) + '&query_place_id=' + encodeURIComponent(p.id || '') + '" target="_blank" rel="noopener">Hours, photos and reviews on Google Maps</a></p>' }];
+    map.moveCamera({ center: loc, zoom: Math.max(17, Math.min(19, map.getZoom())) });
+    google.maps.event.addListenerOnce(map, 'idle', () => handleClick(loc, extra));
+  }
+  function drawPlaces(more) {
+    find.marks.forEach(m => m.setMap(null));
+    find.marks = find.places.map((p, i) => new HtmlMarker({ lat: p.location.latitude, lng: p.location.longitude }, 'mk-place' + (i === find.active ? ' active' : ''), String(i + 1), () => pickPlace(i), placeName(p)));
+    const top = box.scrollTop;
+    searchResults('<div class="sr-bar"><span>' + plural(find.places.length, 'place') + (find.next ? '+' : '') + '</span><button type="button" data-do="area">Search this area</button><button type="button" data-do="clear">Clear</button></div>' +
+      find.places.map((p, i) => '<button type="button" data-p="' + i + '"' + (i === find.active ? ' class="active"' : '') + '><b>' + (i + 1) + '</b> ' + esc(placeName(p)) + '<small>' + esc(shortAddr(p.formattedAddress)) +
+        (p.businessStatus && p.businessStatus !== 'OPERATIONAL' ? ' (closed)' : '') + '</small></button>').join('') +
+      (find.next ? '<button type="button" data-do="more" class="sr-more">Show more places</button>' : ''));
+    if (more) box.scrollTop = top;
+  }
+  function pickPlace(i) { find.active = i; drawPlaces(true); shrink(); goPlace(find.places[i]); }
+  // on a phone, make room for the details once something is picked
+  function shrink() { box.classList.add('picked'); const a = box.querySelector('button.active'), bar = box.querySelector('.sr-bar'); if (a) { const y = a.offsetTop - (bar ? bar.offsetHeight : 0); if (y < box.scrollTop || a.offsetTop + a.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = y; } }
+  async function placeSearch(q, how) {
+    const my = ++find.seq, more = how === 'more', limit = searchLimit();
+    clearTimeout(find.timer);
+    const xy = /^\s*(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)\s*$/.exec(q);
+    if (xy) {
+      const loc = new google.maps.LatLng(+xy[1], +xy[2]);
+      closeSearch();
+      if (limit && !limit.contains(loc)) { searchResults('<p>That point is outside this map.</p>'); return; }
+      map.moveCamera({ center: loc, zoom: 17 });
+      google.maps.event.addListenerOnce(map, 'idle', () => handleClick(loc));
+      return;
+    }
+    if (!more) {
+      clearPlaces(); searchResults('<p>Searching…</p>');
+      find.q = q;
+      find.body = { textQuery: q, pageSize: 20, regionCode: 'US', languageCode: 'en' };
+      if (how === 'area') find.body.locationRestriction = rectOf(map.getBounds()); else Object.assign(find.body, whereTo());
+    }
+    let d;
     try {
-      const d = await arc(purl, { where: where, outFields: 'objectid,ownname,siteadd,scity,cntyname,parno,gisacres', returnGeometry: false, resultRecordCount: 40 });
+      d = await gPlaces('places:searchText', 'nextPageToken,places.id,places.displayName,places.formattedAddress,places.location,places.viewport,places.types,places.primaryTypeDisplayName,places.businessStatus',
+        more ? Object.assign({ pageToken: find.next }, find.body) : find.body);
+    } catch (e) {
+      if (my !== find.seq) return;
+      if (more) { find.next = null; drawPlaces(true); return; }
+      try {                                  // Google's address lookup still works if place search is down or over its limit
+        const r = await geocoder.geocode({ address: q, componentRestrictions: { country: 'US' }, bounds: map.getBounds() }), g = r.results[0], v = g.geometry.viewport;
+        if (limit && !limit.contains(g.geometry.location)) throw e;
+        searchResults('');
+        goPlace({ types: g.types.concat(g.types.some(t => AREA_T.test(t)) ? [] : ['street_address']), formattedAddress: g.formatted_address, location: { latitude: g.geometry.location.lat(), longitude: g.geometry.location.lng() },
+          viewport: { low: { latitude: v.getSouthWest().lat(), longitude: v.getSouthWest().lng() }, high: { latitude: v.getNorthEast().lat(), longitude: v.getNorthEast().lng() } } });
+      } catch (e2) { searchResults('<p>Google place search did not answer. Try again in a moment.</p>'); }
+      return;
+    }
+    if (my !== find.seq) return;
+    const got = (d.places || []).filter(p => p.location && (!limit || limit.contains({ lat: p.location.latitude, lng: p.location.longitude })));
+    if (got.some(p => !otherState(p.formattedAddress))) for (let i = got.length - 1; i >= 0; i--) if (otherState(got[i].formattedAddress)) got.splice(i, 1);
+    find.next = d.nextPageToken || null;
+    find.places = find.places.concat(got.filter(p => !find.places.some(x => x.id === p.id)));
+    if (!find.places.length) {
+      searchResults('<p>' + (how === 'area' ? 'Nothing found in this view. Move the map or zoom out.' : 'No place found in this map\'s area. Add the town, or search owners instead.') + '</p><button type="button" data-do="owner">Search parcel owners for "' + esc(q) + '"</button>');
+      return;
+    }
+    const first = find.places[0];
+    if (!more && how !== 'area' && (find.places.length === 1 || isType(first, AREA_T) || isType(first, ADDR_T))) { clearPlaces(); searchResults(''); goPlace(first); return; }
+    drawPlaces(more);
+    if (!more && how !== 'area') {
+      const bb = new google.maps.LatLngBounds();
+      find.places.forEach(p => bb.extend({ lat: p.location.latitude, lng: p.location.longitude }));
+      map.fitBounds(bb, 50);
+      google.maps.event.addListenerOnce(map, 'idle', () => { if (map.getZoom() > 16) map.setZoom(16); });
+    }
+  }
+  // suggestions while typing
+  const newToken = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'sas' + Date.now() + Math.random().toString(36).slice(2));
+  async function suggest(q) {
+    const my = ++find.seq;
+    find.token = find.token || newToken();
+    let d;
+    try { d = await gPlaces('places:autocomplete', '', Object.assign({ input: q, sessionToken: find.token, includedRegionCodes: ['us'], languageCode: 'en', includeQueryPredictions: true }, whereTo())); } catch (e) { return; }
+    if (my !== find.seq) return;
+    const list = (d.suggestions || []).map(s => {
+      const p = s.placePrediction, k = s.queryPrediction, f = (p || k).structuredFormat || {};
+      return { id: p && p.placeId, types: (p && p.types) || [], text: (p || k).text.text, main: (f.mainText || {}).text || (p || k).text.text, sub: (f.secondaryText || {}).text || '' };
+    }).filter(s => !otherState(s.text));
+    clearPlaces();
+    if (!list.length) { searchResults(''); return; }
+    searchResults(list.map((s, i) => '<button type="button" data-s="' + i + '">' + esc(s.main) + (s.sub ? '<small>' + esc(shortAddr(s.sub)) + '</small>' : s.id ? '' : '<small>See all matches</small>') + '</button>').join('') + '<p class="sr-g">Suggestions by Google</p>');
+    find.sugg = list;
+  }
+  async function pickSuggestion(s) {
+    $('#search-q').value = s.text.replace(/, USA$/, '');
+    if (!s.id) { find.token = null; placeSearch(s.text); return; }
+    const my = ++find.seq, tk = find.token; find.token = null;
+    searchResults('<p>Opening…</p>');
+    try {
+      const p = await gPlaces('places/' + encodeURIComponent(s.id) + '?languageCode=en&sessionToken=' + encodeURIComponent(tk || ''), 'id,formattedAddress,location,viewport,types');
+      if (my !== find.seq) return;
+      p.name0 = s.main;
+      const limit = searchLimit();
+      if (limit && !limit.contains({ lat: p.location.latitude, lng: p.location.longitude })) { searchResults('<p>That place is outside this map\'s area.</p>'); return; }
+      searchResults(''); goPlace(p);
+    } catch (e) { if (my === find.seq) placeSearch(s.text); }
+  }
+
+  // ---- parcels by owner or ID
+  const SP = 'https://maps.wake.gov/arcgis/rest/services/Property/Parcels/MapServer/0';
+  const cat = (...v) => v.map(x => String(x == null ? '' : x).trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+  const PSRC = [
+    { c: 'Wake', u: SP, own: ['OWNER'], ids: ['PIN_NUM', 'REID'], out: 'SITE_ADDRESS,CITY_DECODE,CALC_AREA', m: a => ({ o: a.OWNER, s: a.SITE_ADDRESS, t: a.CITY_DECODE, ac: a.CALC_AREA, id: a.PIN_NUM }), key: a => "PIN_NUM = '" + a.PIN_NUM + "'" },
+    { c: 'Durham', u: 'https://webgis2.durhamnc.gov/server/rest/services/PublicServices/Property/MapServer/4', own: ['PROPERTY_OWNER'], ids: ['PIN', 'REID'], out: 'LOCATION_ADDR,PHYADDR_CITY,CALCULATED_ACRES', m: a => ({ o: String(a.PROPERTY_OWNER || '').replace(/;\s*/g, '; '), s: a.LOCATION_ADDR, t: a.PHYADDR_CITY, ac: a.CALCULATED_ACRES, id: a.PIN }), key: a => "REID = '" + a.REID + "'" },
+    { c: 'Guilford', u: 'https://gcgis.guilfordcountync.gov/arcgis/rest/services/GISDV/Parcels/MapServer/0', own: ['Owner'], ids: ['PIN', 'REID'], out: 'LOCATION_ADDR,Lot_Size', m: a => ({ o: String(a.Owner || '').replace(/;\s*/g, '; '), s: a.LOCATION_ADDR, ac: a.Lot_Size, id: a.PIN }), key: a => "REID = '" + a.REID + "'" },
+    { c: 'Forsyth', u: 'https://maps.co.forsyth.nc.us/arcgis/rest/services/CAD/CAD_Parcels/MapServer/0', own: ['CURRENTOWNERNAME1', 'CURRENTOWNERNAME2'], ids: ['PIN', 'TAXPIN', 'REID'], out: 'PROPERTYADDRESS,CALCULATEDACREAGE', m: a => ({ o: [a.CURRENTOWNERNAME1, a.CURRENTOWNERNAME2].filter(x => x && String(x).trim()).join(', '), s: cat(a.PROPERTYADDRESS), ac: a.CALCULATEDACREAGE, id: a.PIN || a.TAXPIN }), key: a => "TAXPIN = '" + a.TAXPIN + "'" },
+    { c: 'New Hanover', u: 'https://gis.nhcgov.com/server/rest/services/Layers/PropertyOwners/MapServer/0', geo: 'https://gis.nhcgov.com/server/rest/services/Layers/Parcels/MapServer/0', own: ['OWN1'], ids: ['MAPID', 'PARID'], out: 'ADRNO,ADRDIR,ADRSTR,ADRSUF,CITYNAME', m: a => ({ o: a.OWN1, s: cat(a.ADRNO, a.ADRDIR, a.ADRSTR, a.ADRSUF), t: a.CITYNAME, id: a.MAPID }), key: a => "PID = '" + a.PARID + "'" }
+  ];
+  const NCCO = 'Alamance,Alexander,Alleghany,Anson,Ashe,Avery,Beaufort,Bertie,Bladen,Brunswick,Buncombe,Burke,Cabarrus,Caldwell,Camden,Carteret,Caswell,Catawba,Chatham,Cherokee,Chowan,Clay,Cleveland,Columbus,Craven,Cumberland,Currituck,Dare,Davidson,Davie,Duplin,Durham,Edgecombe,Forsyth,Franklin,Gaston,Gates,Graham,Granville,Greene,Guilford,Halifax,Harnett,Haywood,Henderson,Hertford,Hoke,Hyde,Iredell,Jackson,Johnston,Jones,Lee,Lenoir,Lincoln,Macon,Madison,Martin,McDowell,Mecklenburg,Mitchell,Montgomery,Moore,Nash,New Hanover,Northampton,Onslow,Orange,Pamlico,Pasquotank,Pender,Perquimans,Person,Pitt,Polk,Randolph,Richmond,Robeson,Rockingham,Rowan,Rutherford,Sampson,Scotland,Stanly,Stokes,Surry,Swain,Transylvania,Tyrrell,Union,Vance,Wake,Warren,Washington,Watauga,Wayne,Wilkes,Wilson,Yadkin,Yancey'.split(',');
+  const within = (pr, ms) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+  const pf = { mode: '', q: '', county: '', rows: [] };
+  // a point that is truly inside the lot, so opening a result looks up the right parcel
+  function insidePoint(rings) {
+    const area = r => Math.abs(r.reduce((s, p, i) => { const n = r[(i + 1) % r.length]; return s + p[0] * n[1] - n[0] * p[1]; }, 0));
+    const big = rings.slice().sort((a, b) => area(b) - area(a))[0], ys = big.map(p => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    let best = null;
+    [0.5, 0.35, 0.65, 0.2, 0.8].forEach(f => {
+      const y = y0 + (y1 - y0) * f, xs = [];
+      rings.forEach(r => { for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y)) xs.push((r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]); });
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1] - xs[i] > best.w) best = { w: xs[i + 1] - xs[i], lng: (xs[i] + xs[i + 1]) / 2, lat: y };
+    });
+    return best || { lng: big[0][0], lat: big[0][1] };
+  }
+  async function parcelSearch(mode, q, county) {
+    const my = ++find.seq;
+    clearTimeout(find.timer); clearPlaces();
+    Object.assign(pf, { mode: mode, q: q, county: county || '', rows: [] });
+    const lit = s => s.replace(/'/g, "''"), up = q.toUpperCase().trim();
+    const words = up.replace(/\./g, '').split(/[\s,;&%_]+/).filter(Boolean).slice(0, 6), bare = up.replace(/[^A-Z0-9]/g, '');
+    if (mode === 'owner' ? !words.some(w => w.length > 1) : bare.length < 3) { searchResults('<p>Type a little more to search.</p>'); return; }
+    const ids = Array.from(new Set([up, bare])).map(v => "'" + lit(v) + "'").join(', '), dash = /^\d{10,14}$/.test(bare) ? bare.slice(0, 4) + '-' + bare.slice(4, 6) + '-' + bare.slice(6, 10) : '';
+    const byOwner = fs => words.map(w => '(' + fs.map(f => f + " LIKE '%" + lit(w) + "%'").join(' OR ') + ')').join(' AND ');
+    const byId_ = fs => '(' + fs.map(f => f + ' IN (' + ids + ')' + (dash ? ' OR ' + f + " LIKE '" + dash + "%'" : '')).join(' OR ') + ')';
+    const w = s => mode === 'owner' ? byOwner(s.own) : s.geo && dash ? s.ids[0] + " LIKE '" + dash + "%'" : byId_(s.ids);      // New Hanover's server refuses longer ID queries
+    const line = words.map(x => x.replace(/[^A-Z0-9']+/g, '')).filter(Boolean), fwd = ' ' + line.join(' ') + ' ', back = ' ' + line.slice().reverse().join(' ') + ' ';
+    const near = r => {          // best first: name starts with the words, then words side by side, then all whole words, then partial
+      const s = ' ' + r.o.toUpperCase().replace(/\./g, '').replace(/[^A-Z0-9']+/g, ' ').trim() + ' ';
+      return s.startsWith(fwd) || s.startsWith(back) ? 0 : s.includes(fwd) || s.includes(back) ? 1 : line.every(x => s.includes(' ' + x + ' ')) ? 2 : line.every(x => s.includes(' ' + x)) ? 3 : 4;
+    };
+    const add = (rows, full) => { if (my !== find.seq) return; rows.forEach(r => { r.o = cat(r.o); r.k = mode === 'owner' ? near(r) : 0; }); pf.rows = pf.rows.concat(rows); if (full) pf.cut = true; };
+    pf.cut = false; pf.failed = []; pf.wait = 0;
+    const purl = byId.parcels.url + '/1/query';
+    const state = where => within(arc(purl, { where: '(' + where + ')', outFields: 'objectid,ownname,siteadd,scity,cntyname,parno,gisacres', returnGeometry: false, resultRecordCount: 200 }), 60000)   /* Johnston's city field in the state copy is wrong */.then(d => {
       const f = d.features || [];
-      if (!f.length) { searchResults(mode === 'owner' ? '<p>No owner name starts with that. County records list last name first, for example SMITH JOHN, or the LLC name.</p>' : '<p>No parcel with that ID. IDs follow each county\'s own format.</p>'); return; }
-      searchResults(f.map((x, i) => '<button type="button" data-i="' + i + '">' + esc(x.attributes.ownname || 'Owner not listed') + '<small>' +
-        esc([x.attributes.siteadd, x.attributes.scity, (x.attributes.cntyname || '') + ' County', x.attributes.gisacres ? (Math.round(x.attributes.gisacres * 100) / 100) + ' ac' : ''].filter(Boolean).join(', ')) + '</small></button>').join('') +
-        (f.length >= 40 ? '<p>Showing the first 40. Type more of the name to narrow it.</p>' : ''));
-      $('#search-results').querySelectorAll('button').forEach(b => b.addEventListener('click', async () => {
-        b.insertAdjacentHTML('beforeend', '<small>Opening…</small>');
-        try {
-          const g = await arc(purl, { objectIds: f[+b.dataset.i].attributes.objectid, outFields: '*', returnGeometry: true, outSR: 4326, geometryPrecision: 6 });
-          const ft = g.features[0], bb = new google.maps.LatLngBounds();
-          ft.geometry.rings.forEach(r => r.forEach(p => bb.extend({ lat: p[1], lng: p[0] })));
-          if (!on.has('parcels')) setLayer('parcels', true);
-          map.fitBounds(bb, 120);
-          if (pin) { pin.setMap(null); pin = null; }
-          state.clickSeq++;
-          drawParcel(ft.geometry);
-          showTab('here');
-          $('#tab-here').innerHTML = '<div class="spot-head"><h2>' + esc(ft.attributes.siteadd || ft.attributes.ownname || 'Parcel') + '</h2><p>Found by ' + (mode === 'owner' ? 'owner' : 'parcel ID') + ' search. Click the map for zoning, flood and the surrounding population.</p></div>' +
-            '<div class="sec"><h3>Parcel</h3>' + parcelHtml(ft.attributes) + '</div>';
-        } catch (e) { b.insertAdjacentHTML('beforeend', '<small>The state server did not answer. Try again.</small>'); }
-      }));
-    } catch (e) { searchResults('<p>The parcel search did not answer. The state server is sometimes slow; try again in a moment.</p>'); }
+      add(f.map(x => { const a = x.attributes; return { o: a.ownname, s: a.siteadd, t: a.cntyname === 'Johnston' ? '' : a.scity, ac: a.gisacres, id: a.parno, c: a.cntyname, u: purl, ask: { objectIds: a.objectid } }; }), f.length >= 200);
+    });
+    const stateW = mode === 'owner' ? byOwner(['ownname']) : byId_(['parno', 'altparno', 'nparno']);
+    const jobs = PSRC.filter(s => !county || s.c === county).map(s => () => within(arc(s.u + '/query', { where: w(s), outFields: s.own.concat(s.ids, s.out).join(','), returnGeometry: false, resultRecordCount: 200 }), 15000).then(d => {
+      const f = d.features || [];
+      add(f.map(x => Object.assign(s.m(x.attributes), { c: s.c, u: (s.geo || s.u) + '/query', ask: { where: s.key(x.attributes) } })), f.length >= 200);
+    }).catch(() => state('(' + stateW + ") AND cntyname = '" + s.c + "'")).catch(() => { pf.failed.push(s.c + ' County'); }));   // a county that is down: use the state's copy
+    if (!county || !PSRC.some(s => s.c === county)) jobs.push(() => state('(' + stateW + ')' + (county ? " AND cntyname = '" + county + "'" : ' AND cntyname NOT IN (' + PSRC.map(s => "'" + s.c + "'").join(', ') + ')')).catch(() => { pf.failed.push(county ? county + ' County' : 'the state parcel map (the other 95 counties)'); }));
+    pf.wait = jobs.length;
+    drawParcels(my);
+    await Promise.all(jobs.map(j => j().then(() => { if (my === find.seq) { pf.wait--; drawParcels(my); } })));
+  }
+  function drawParcels(my) {
+    if (my !== find.seq) return;
+    const seen = {}, rows = pf.rows.filter(r => { const k = r.c + '|' + r.id + '|' + r.o + '|' + r.s; return !seen[k] && (seen[k] = 1); }).sort((a, b) => a.k - b.k || a.o.localeCompare(b.o) || String(a.c).localeCompare(b.c));
+    pf.shown = rows;
+    const top = box.scrollTop, n = rows.length;
+    searchResults('<div class="sr-bar"><span>' + (n ? num(n) + (pf.cut ? '+' : '') + ' found' + (pf.wait ? ', still searching…' : '') : pf.wait ? 'Searching…' : 'None found') + '</span><label class="sr" for="sr-county">County</label><select id="sr-county"><option value="">All counties</option>' +
+      NCCO.map(c => '<option' + (c === pf.county ? ' selected' : '') + '>' + c + '</option>').join('') + '</select><button type="button" data-do="clear">Clear</button></div>' +
+      rows.slice(0, 150).map((r, i) => '<button type="button" data-r="' + i + '">' + esc(r.o || 'Owner not listed') + '<small>' + esc([cat(r.s), cat(r.t), r.c + ' County', +r.ac ? Math.round(r.ac * 100) / 100 + ' ac' : '', pf.mode === 'pin' && r.id ? 'ID ' + r.id : ''].filter(Boolean).join(', ')) + '</small></button>').join('') +
+      (!pf.wait && (n > 150 || pf.cut) ? '<p>There are more matches than this. Pick a county or add another word from the name.</p>' : '') +
+      (!pf.wait && !n ? '<p>' + (pf.mode === 'owner' ? 'No parcel owner matches all of those words. Try fewer words, or the LLC name.' : 'No parcel has that ID. Check the number, or search by owner.') + '</p>' : '') +
+      (pf.failed.length && !pf.wait ? '<p>Did not answer: ' + esc(pf.failed.join(', ')) + '. Try again in a moment.</p>' : ''));
+    box.scrollTop = top;
+  }
+  async function openParcel(b, r) {
+    const my = ++state.openSeq || (state.openSeq = 1);
+    box.querySelectorAll('.active').forEach(x => x.classList.remove('active')); b.classList.add('active'); shrink();
+    try {
+      const d = await within(arc(r.u, Object.assign({ outFields: r.ask.where ? '*' : 'objectid', returnGeometry: true, outSR: 4326, geometryPrecision: 6 }, r.ask)), 25000);
+      if (my !== state.openSeq) return;
+      const rings = [].concat.apply([], (d.features || []).map(f => (f.geometry && f.geometry.rings) || []));
+      if (!rings.length) throw new Error('no outline');
+      const bb = new google.maps.LatLngBounds(), at = insidePoint(rings), limit = searchLimit();
+      rings.forEach(q => q.forEach(p => bb.extend({ lat: p[1], lng: p[0] })));
+      if (limit && !limit.contains({ lat: at.lat, lng: at.lng })) { b.insertAdjacentHTML('beforeend', '<small>Outside this map\'s area.</small>'); return; }
+      if (!on.has('parcels')) setLayer('parcels', true);
+      map.fitBounds(bb, 120);
+      google.maps.event.addListenerOnce(map, 'idle', () => {
+        if (my !== state.openSeq) return;
+        if (map.getZoom() > 18) map.setZoom(18);
+        handleClick(new google.maps.LatLng(at.lat, at.lng), [{ title: 'Found by ' + (pf.mode === 'owner' ? 'owner' : 'parcel ID') + ' search', html: '<p class="sublead">' + esc([r.o, cat(r.s), r.c + ' County', r.id ? 'ID ' + r.id : ''].filter(Boolean).join(', ')) + '</p>' }]);
+      });
+    } catch (e) { b.insertAdjacentHTML('beforeend', '<small>The parcel outline did not load. Try again.</small>'); }
+  }
+  function runSearch(mode, q) {
+    q = q.trim();
+    find.token = null;
+    if (!q) { closeSearch(); return; }
+    if (mode === 'address') placeSearch(q); else parcelSearch(mode, q, pf.mode === mode ? pf.county : '');
+  }
+  function wireSearch() {
+    const sel = $('#search-mode'), inp = $('#search-q');
+    sel.querySelector('option[value="address"]').textContent = 'Places';
+    const hint = () => { inp.placeholder = { address: 'Business, address or town', owner: 'Owner name or LLC', pin: 'Parcel ID (PIN or REID)' }[sel.value]; };
+    hint();
+    $('#search').addEventListener('submit', e => { e.preventDefault(); runSearch(sel.value, inp.value); });
+    sel.addEventListener('change', () => { hint(); closeSearch(); if (inp.value.trim()) runSearch(sel.value, inp.value); });
+    inp.addEventListener('input', () => {
+      clearTimeout(find.timer); const q = inp.value.trim();
+      if (!q) { closeSearch(); return; }
+      if (sel.value === 'address' && q.length >= 3) find.timer = setTimeout(() => suggest(q), 280);
+    });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' && !box.hidden) { const b = box.querySelector('button[data-s],button[data-p],button[data-r]'); if (b) { e.preventDefault(); b.focus(); } }
+      if (e.key === 'Escape') closeSearch();
+    });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { closeSearch(); inp.focus(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' || e.target.tagName !== 'BUTTON') return;
+      const l = Array.from(box.querySelectorAll('button[data-s],button[data-p],button[data-r]')), i = l.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+      e.preventDefault(); if (i < 0) inp.focus(); else if (l[i]) l[i].focus();
+    });
+    box.addEventListener('change', e => { if (e.target.id === 'sr-county') parcelSearch(pf.mode, pf.q, e.target.value); });
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const d = b.dataset;
+      if (d.s != null) pickSuggestion(find.sugg[+d.s]);
+      else if (d.p != null) pickPlace(+d.p);
+      else if (d.r != null) openParcel(b, pf.shown[+d.r]);
+      else if (d.do === 'clear') { closeSearch(); inp.value = ''; }
+      else if (d.do === 'area') placeSearch(find.q, 'area');
+      else if (d.do === 'more') { b.textContent = 'Loading…'; placeSearch(find.q, 'more'); }
+      else if (d.do === 'owner') { sel.value = 'owner'; hint(); parcelSearch('owner', find.q, ''); }
+    });
   }
 
   // ------------------------------------------------------------------ measure
@@ -1781,11 +2011,7 @@
     map.addListener('click', e => handleClick(e.latLng));
 
     document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-    $('#search').addEventListener('submit', e => { e.preventDefault(); runSearch($('#search-mode').value, $('#search-q').value); });
-    $('#search-mode').addEventListener('change', e => {
-      $('#search-q').placeholder = { address: 'Street address or place in NC', owner: 'Owner name, e.g. SMITH JOHN or ACME LLC', pin: 'County parcel ID (PIN)' }[e.target.value];
-      searchResults('');
-    });
+    wireSearch();
     $('#panel-toggle').addEventListener('click', togglePanel);
     $('#t-base').addEventListener('click', () => {
       const sat = map.getMapTypeId() !== 'hybrid';

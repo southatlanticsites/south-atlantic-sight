@@ -44,6 +44,7 @@ jobs:
           python3 scripts/build_johnston_zoning.py
           python3 scripts/build_arcgis_zoning.py || echo "Greensboro zoning refresh failed; keeping last week's copy"
           python3 scripts/build_johnston_water.py || echo "Johnston water refresh failed; keeping last week's copy"
+          python3 scripts/build_greensboro_utilities.py || echo "Greensboro water and sewer refresh failed; keeping last week's copy"
       - name: Demographics
         if: inputs.what == 'demographics' || inputs.what == 'all'
         run: python3 scripts/build_demographics.py
