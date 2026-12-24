@@ -1653,7 +1653,7 @@
   const rectOf = b => ({ rectangle: { low: { latitude: b.getSouthWest().lat(), longitude: b.getSouthWest().lng() }, high: { latitude: b.getNorthEast().lat(), longitude: b.getNorthEast().lng() } } });
   // zoomed out, look across the Carolinas; zoomed in, prefer what is in view
   const CAROLINAS = { rectangle: { low: { latitude: 32.0, longitude: -84.4 }, high: { latitude: 36.6, longitude: -75.4 } } };
-  const whereTo = () => map.getZoom() < 10 ? { locationRestriction: CAROLINAS } : { locationBias: rectOf(map.getBounds()) };
+  const whereTo = () => !map.getBounds() || map.getZoom() < 10 ? { locationRestriction: CAROLINAS } : { locationBias: rectOf(map.getBounds()) };
   const otherState = a => { const m = /, ([A-Z]{2})(?: \d{5}(?:-\d{4})?)?(?:, USA)?$/.exec(a || ''); return !!m && !/^(NC|SC)$/.test(m[1]); };
   function clearPlaces() { find.marks.forEach(m => m.setMap(null)); find.marks = []; find.places = []; find.next = null; find.active = -1; }
   function closeSearch() { find.seq++; clearTimeout(find.timer); clearPlaces(); searchResults(''); }
