@@ -47,7 +47,9 @@ jobs:
           python3 scripts/build_greensboro_utilities.py || echo "Greensboro water and sewer refresh failed; keeping last week's copy"
       - name: Demographics
         if: inputs.what == 'demographics' || inputs.what == 'all'
-        run: python3 scripts/build_demographics.py
+        run: |
+          python3 scripts/build_demographics.py
+          python3 scripts/build_jobs.py
       - name: Commit
         run: |
           git config user.name "sight-data-bot"

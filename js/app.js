@@ -922,6 +922,7 @@
   const DEMO = {
     d: { name: 'Population density', unit: 'people per sq mi', breaks: [250, 1000, 2000, 4000, 7000], f: num },
     i: { name: 'Median household income', unit: '2025 dollars', breaks: [40000, 55000, 75000, 100000, 140000], f: money },
+    wd: { name: 'Daytime workers', unit: 'jobs per sq mi', breaks: [100, 500, 1500, 4000, 10000], f: num, src: '2024 Census LEHD jobs, counted where people work. Large employers can be recorded at one main address.' },
     a: { name: 'Median age', unit: 'years', breaks: [30, 35, 40, 45, 52], f: v => String(v) },
     o: { name: 'Owner-occupied homes', unit: '% of occupied homes', breaks: [30, 50, 65, 80, 90], f: v => v + '%' },
     gr: { name: 'County growth since the census survey', unit: '% population change', breaks: [0, 2, 4, 6, 8], f: v => v + '%' }
@@ -932,6 +933,30 @@
   function loadBG() {
     if (!BGP) BGP = fetch('data/bgpts.json').then(r => r.json()).then(j => { BG = j.rows; BGMETA = j.meta; });
     return BGP;
+  }
+  // Daytime workers: one point per census block (scripts/build_jobs.py), counted when the block's center is inside the ring.
+  let JOBS = null, JOBP = null;
+  function loadJobs() {
+    if (!JOBP) JOBP = fetch('data/jobs.json').then(r => { if (!r.ok) throw new Error('jobs ' + r.status); return r.json(); }).then(j => {
+      let a = 0, b = 0;
+      const pts = j.n.map((n, i) => { a += j.la[i]; b += j.lo[i]; return [a / 1e4, b / 1e4, n]; });
+      j.big.forEach(x => { pts[x[0]][3] = x[1]; });
+      JOBS = { meta: j.meta, pts: pts };
+    }).catch(() => { JOBP = null; });
+    return JOBP;
+  }
+  const mi = (la, lo, a, b) => { const dy = (la - a) * 69.0, dx = (lo - b) * 69.172 * Math.cos((la + a) / 2 * Math.PI / 180); return Math.sqrt(dx * dx + dy * dy); };
+  function jobRings(la, lo) {
+    const R = [1, 3, 5], t = [0, 0, 0], top = [null, null, null];
+    for (const p of JOBS.pts) {
+      if (Math.abs(p[0] - la) > 0.075) continue;
+      const d = mi(la, lo, p[0], p[1]);
+      for (let i = 0; i < 3; i++) if (d <= R[i]) { t[i] += p[2]; if (p[3] && (!top[i] || p[2] > top[i][2])) top[i] = p; }
+    }
+    const k = [0, 1, 2].find(i => top[i] && top[i][2] >= 0.3 * t[i]);
+    let note = k == null ? '' : ' About ' + num(Math.round(top[k][2] / 100) * 100) + ' of the workers within ' + R[k] + (k ? ' miles' : ' mile') + ' are recorded at one block, mostly ' + top[k][3] + '. Large employers sometimes list staff at a main address, so confirm it.';
+    JOBS.meta.left.forEach(x => { if (mi(la, lo, x[0], x[1]) <= 5) note += ' Leaves out ' + num(x[2]) + ' jobs listed at a ' + x[3] + '.'; });
+    return { t: t, note: note };
   }
   // Area-weighted ring totals: each block group is treated as a circle of its land area (same method as the Lidl map).
   function ringStats(la, lo, R, aged) {
@@ -960,14 +985,18 @@
   }
   async function ringsAt(la, lo) {
     try { await loadBG(); } catch (e) { return '<p class="fineprint">Demographic data could not be loaded.</p>'; }
+    await loadJobs();
+    const jobs = JOBS ? jobRings(la, lo) : null;
     const s = [1, 3, 5].map(R => ringStats(la, lo, R, true)), raw = ringStats(la, lo, 3, false);
     const inc = m => m == null ? 'n/a' : m >= 250e3 ? '$250K+' : '$' + (m / 1000).toFixed(1) + 'K';
     return '<table class="rings"><thead><tr><th></th><th>1 mile</th><th>3 miles</th><th>5 miles</th></tr></thead><tbody>' +
       '<tr><td>Population</td>' + s.map(x => '<td>' + num(x.P) + '</td>').join('') + '</tr>' +
       '<tr><td>Households</td>' + s.map(x => '<td>' + num(x.H) + '</td>').join('') + '</tr>' +
-      '<tr><td>Median household income</td>' + s.map(x => '<td>' + inc(x.med) + '</td>').join('') + '</tr></tbody></table>' +
+      '<tr><td>Median household income</td>' + s.map(x => '<td>' + inc(x.med) + '</td>').join('') + '</tr>' +
+      (jobs ? '<tr><td>Daytime workers</td>' + jobs.t.map(x => '<td>' + num(x) + '</td>').join('') + '</tr>' : '') + '</tbody></table>' +
       '<p class="fineprint">' + BGMETA.est_year + ' estimates: Census ACS ' + BGMETA.acs + ' block groups, aged with Census county population estimates, income by CPI. ' +
-      'Unadjusted 3-mile figures: ' + num(raw.P) + ' people, ' + inc(raw.med) + '.</p>';
+      'Unadjusted 3-mile figures: ' + num(raw.P) + ' people, ' + inc(raw.med) + '.</p>' +
+      (jobs ? '<p class="fineprint">Daytime workers: ' + JOBS.meta.year + ' Census LEHD jobs, counted where people work. Most self-employed people and uniformed military are not included.' + jobs.note + '</p>' : '');
   }
   function demoColor(v, breaks) {
     if (v == null) return null;
@@ -997,7 +1026,7 @@
     if (!hit) return null;
     const g = k => hit.getProperty(k);
     return '<dl><dt>Population (2025 est.)</dt><dd>' + num(g('p')) + '</dd><dt>Households</dt><dd>' + num(g('h')) + '</dd>' +
-      '<dt>Median household income</dt><dd>' + (g('i') ? money(g('i')) : 'n/a') + '</dd><dt>Median age</dt><dd>' + (g('a') || 'n/a') + '</dd>' +
+      '<dt>Daytime workers (2024)</dt><dd>' + (g('w') != null ? num(g('w')) : 'n/a') + '</dd><dt>Median household income</dt><dd>' + (g('i') ? money(g('i')) : 'n/a') + '</dd><dt>Median age</dt><dd>' + (g('a') || 'n/a') + '</dd>' +
       '<dt>People per sq mi</dt><dd>' + (g('d') != null ? num(g('d')) : 'n/a') + '</dd><dt>Owner-occupied</dt><dd>' + (g('o') != null ? g('o') + '%' : 'n/a') + '</dd>' +
       '<dt>' + esc(g('c')) + ' County growth</dt><dd>' + g('gr') + '% since the survey</dd></dl>';
   }
@@ -1625,7 +1654,7 @@
       const cfg = DEMO[state.demoVar], b = cfg.breaks;
       const labels = ['Under ' + cfg.f(b[0])].concat(b.slice(0, -1).map((x, i) => cfg.f(x) + ' to ' + cfg.f(b[i + 1])), [cfg.f(b[b.length - 1]) + ' or more']);
       parts.push('<h4>' + cfg.name + ' <span style="font-weight:400">(' + cfg.unit + ')</span></h4>' + labels.map((l, i) => '<div class="row"><i style="background:' + RAMP[i] + '"></i>' + l + '</div>').join('') +
-        '<p>Census block groups, 2025 estimates.</p>');
+        '<p>' + (cfg.src || 'Census block groups, 2025 estimates.') + '</p>');
     }
     if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + '<div style="display:flex;width:242px;max-width:100%">' + VOLUME.map((c, i) => '<div title="' + num(i * VOLUME_STEP) + (i < VOLUME.length - 1 ? ' to ' + num((i + 1) * VOLUME_STEP - 1) : ' or more') + '" style="flex:1;min-width:0;font-size:10px;white-space:nowrap"><div style="height:12px;background:' + c + '"></div>' + (i % 2 ? '' : i * VOLUME_STEP / 1000 + (i ? 'k' : '') + (i === VOLUME.length - 1 ? '+' : '')) + '</div>').join('') + '</div><p>Each color is a 5,000 step. NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
     if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
