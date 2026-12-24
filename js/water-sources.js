@@ -99,7 +99,7 @@ window.SIGHT_WATER = [
   { n: 'City of Saluda', u: 'https://services1.arcgis.com/UTZTmZoX2rsa9yFA/arcgis/rest/services/Saluda_Water_Mains/FeatureServer/5', b: [-82.427, 35.216, -82.266, 35.252], f: { d: 'Sizes', m: 'Material' } },
   { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Water_Utility_Network/Public_Water_Distribution_Network_Viewer/MapServer/515001', b: [-78.046, 35.319, -77.87, 35.449], x: 1, f: {} },
   { n: 'Moore County Public Utilities', u: 'https://gis.moorecountync.gov/server/rest/services/PublicUtilities/PublicWorksPublicMapLayers/MapServer/0', b: [-79.69, 35.065, -79.114, 35.522], x: 1, f: {} },
-  { n: 'Burke County', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/9', b: [-81.703, 35.576, -81.4, 35.766], w: "status IS NULL OR status = 'InService'", f: { d: 'diameter', m: 'material', y: 'yearbuilt' } }
+  { n: 'Burke County', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/9', b: [-81.703, 35.576, -81.4, 35.766], w: "status IS NULL OR status = 'InService'", x: 1, f: {} }
 ];
 
 // Fire hydrants where the utility publishes no water mains. A public hydrant sits on a public water main, so it shows
@@ -108,7 +108,7 @@ window.SIGHT_HYDRANTS = [
   { n: 'City of Durham fire hydrants', u: 'https://webgis2.durhamnc.gov/server/rest/services/PublicWorksServices/FireFlow2/MapServer/2', b: [-79.02, 35.86, -78.7, 36.14], f: {} },
   { n: 'Town of Garner fire hydrants (Raleigh Water mains)', u: 'https://services1.arcgis.com/o3ok0s2woZDh8Saq/arcgis/rest/services/GarnerHydrants2025/FeatureServer/0', b: [-78.72, 35.6, -78.52, 35.76], f: {} },
   { n: 'Winston-Salem/Forsyth County Utilities fire hydrants', u: 'https://maps.co.forsyth.nc.us/arcgis/rest/services/Hydrant/Hydrants_Utilities/MapServer/0', b: [-80.509, 35.97, -80.012, 36.269], f: {} },
-  { n: 'Pitt County fire hydrants (Greenville Utilities and others)', u: 'https://gis2.pittcountync.gov/gis/rest/services/E911/E911_Hydrants/MapServer/0', b: [-77.685, 35.339, -77.081, 35.825], f: {} },
+  { n: 'Pitt County fire hydrants (Greenville Utilities and others, City of Greenville map)', u: 'https://services2.arcgis.com/VSBiNLpPiT129XQl/arcgis/rest/services/hydrants/FeatureServer/0', b: [-77.685, 35.339, -77.081, 35.825], f: {} },
   { n: 'City of Greensboro fire hydrants', u: 'https://services1.arcgis.com/A7KFW0gHh8qBaXk3/arcgis/rest/services/Hydrant_Flow___20_PSI_FWX_GFD/FeatureServer/1', b: [-80.167, 35.776, -79.371, 36.298], f: {} },
   { n: 'City of High Point fire hydrants (Guilford County map, 2023)', u: 'https://services5.arcgis.com/RR1v7NWFfwk98pUn/arcgis/rest/services/Guilford_County_Hydrants/FeatureServer/30', b: [-80.116, 35.907, -79.9, 36.101], f: {} },
   { n: 'City of Gastonia fire hydrants', u: 'https://cogserver.gastonianc.gov/serverweb/rest/services/Water/HydrantsCallCenter/MapServer/0', b: [-81.273, 35.155, -81.052, 35.335], w: "SERVSTAT IS NULL OR SERVSTAT = 'I'", f: {} },
@@ -137,6 +137,5 @@ window.SIGHT_HYDRANTS = [
   { n: 'Vance County fire hydrants', u: 'https://services6.arcgis.com/pET3krhY1T0smsXf/arcgis/rest/services/Hydrants_VC_2024/FeatureServer/0', b: [-78.513, 36.167, -78.274, 36.48], w: "Type IS NULL OR Type = 'Pressurized'", f: {} },
   { n: 'Wake Forest fire hydrants (Raleigh Water mains)', u: 'https://twfgis.wakeforestnc.gov/server/rest/services/wf_vector_DBO_Hydrants/MapServer/0', b: [-78.562, 35.899, -78.448, 36.022], w: 'ACTIVEFLAG IS NULL OR ACTIVEFLAG <> 0', f: {} },
   { n: 'CFPUA fire hydrants (City of Wilmington map, 2024)', u: 'https://services1.arcgis.com/GwaLJVJq0Y6voqEc/arcgis/rest/services/CFPUA_Hydrants/FeatureServer/1', b: [-77.993, 34.077, -77.74, 34.375], f: {} },
-  { n: 'City of Wilson fire hydrants (county map)', u: 'https://gis.wilson-co.com/arcgis/rest/services/Law_Enforcement/ARCGIS_LE/MapServer/33', b: [-78.152, 35.582, -77.725, 35.861], f: {} },
-  { n: 'Burke County fire hydrants', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/5', b: [-81.883, 35.57, -81.382, 35.856], w: "status IS NULL OR status = 'InService'", f: {} }
+  { n: 'City of Wilson fire hydrants (county map)', u: 'https://gis.wilson-co.com/arcgis/rest/services/Law_Enforcement/ARCGIS_LE/MapServer/33', b: [-78.152, 35.582, -77.725, 35.861], f: {} }
 ];

@@ -126,7 +126,7 @@ window.SIGHT_SEWER = [
   { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Sewer_Utility_Network/Public_Sewer_Network_Viewer/MapServer/315001', k: 'g', b: [-78.046, 35.319, -77.87, 35.449], w: 'lifecyclestatus = 8', x: 1, f: {} },
   { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Sewer_Utility_Network/Public_Sewer_Network_Viewer/MapServer/315002', k: 'f', b: [-78.046, 35.319, -77.87, 35.449], x: 1, f: {} },
   { n: 'Moore County Public Utilities', u: 'https://gis.moorecountync.gov/server/rest/services/PublicUtilities/PublicWorksPublicMapLayers/MapServer/1', k: 'g', b: [-79.532, 35.067, -79.264, 35.275], x: 1, f: {} },
-  { n: 'Burke County', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/8', k: 'g', b: [-81.549, 35.631, -81.392, 35.766], w: "status IS NULL OR status = 'InService'", f: { d: 'size', m: 'material', y: 'yearinstall', t: 'assettype' } }
+  { n: 'Burke County', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/8', k: 'g', b: [-81.549, 35.631, -81.392, 35.766], w: "status IS NULL OR status = 'InService'", x: 1, f: {} }
 ];
 
 // Sewer service or agreement areas, used where a utility publishes no pipes. Drawn lightly; a click inside one explains it.
