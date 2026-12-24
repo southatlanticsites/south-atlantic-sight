@@ -23,7 +23,8 @@ jobs:
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}         # key limited to the sas-parcels bucket
           RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
-          sudo apt-get install -y -q rclone >/dev/null
+          curl -sfL -o /tmp/rclone.deb https://github.com/rclone/rclone/releases/latest/download/rclone-current-linux-amd64.deb || curl -sfL -o /tmp/rclone.deb https://downloads.rclone.org/rclone-current-linux-amd64.deb
+          sudo dpkg -i /tmp/rclone.deb >/dev/null   # Ubuntu's older version logs false errors with this storage
           export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare
           export RCLONE_CONFIG_R2_ENDPOINT=https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
           rclone sync parcels r2:sas-parcels --include '*.json' --checksum --fast-list --transfers 64 --checkers 64 --stats 30s --stats-one-line -v 2>&1 | grep -v ': Copied' | tail -40
