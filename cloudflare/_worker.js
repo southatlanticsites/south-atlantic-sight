@@ -8,6 +8,8 @@ const RECHECK = 600; // seconds before asking the database again whether this pe
 
 // what the sign-in page itself needs; everything else requires a pass
 const PUBLIC = new Set(['/__signin.js', '/assets/sas-lantern.png', '/css/app.css', '/culvers/collab.css', '/culvers/config.js']);
+// Census county, town and metro outlines: the invite-client function reads these without a sign-in when a broker's client is approved
+const OPEN = /^\/data\/areas-(county|place|msa|csa)\.geojson$/;
 
 const tokens = new Map(), access = new Map();
 let keys = null, keysAt = 0;
@@ -129,7 +131,7 @@ export default {
     const url = new URL(req.url), p = url.pathname;
     if (p === '/__pass') return pass(req, env, ctx, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'method' }, 405);
-    if (PUBLIC.has(p)) return finish(await env.ASSETS.fetch(req), 'public, max-age=600');
+    if (PUBLIC.has(p) || OPEN.test(p)) return finish(await env.ASSETS.fetch(req), 'public, max-age=600');
 
     const token = cookieOf(req), who = await verify(token, env);
     const ok = who ? await allowed(who, token, env, ctx, false) : false;
