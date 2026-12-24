@@ -86,8 +86,8 @@ dl{display:grid;grid-template-columns:42% 58%;gap:3px 0;margin:0}
 dt{color:var(--mist)}
 dd{margin:0;overflow-wrap:anywhere}
 .rings{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.rings th,.rings td{text-align:right;padding:3px 0}
-.rings th:first-child,.rings td:first-child{text-align:left;color:var(--mist);font-weight:400}
+.rings th,.rings td{text-align:right;padding:3px 0 3px 10px;white-space:nowrap}
+.rings th:first-child,.rings td:first-child{text-align:left;padding-left:0;white-space:normal;color:var(--mist);font-weight:400}
 .rings thead th{color:var(--mist);font-weight:500;border-bottom:1px solid var(--line)}
 .fineprint{color:var(--mist);font-size:12px;margin:6px 0 0}
 .loading{color:var(--mist)}
