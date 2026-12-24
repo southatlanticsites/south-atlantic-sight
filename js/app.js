@@ -190,6 +190,9 @@
       let w = div.clientWidth * (1 + 2 * pad) * dpr, h = div.clientHeight * (1 + 2 * pad) * dpr, dpi = 96 * dpr;
       const k = Math.min(1, 2048 / Math.max(w, h));
       w = Math.round(w * k); h = Math.round(h * k); dpi = Math.round(dpi * k);
+      // Some servers refuse to draw when zoomed out past a set scale; asking for a coarser dpi keeps the layer visible.
+      const scaleNow = 591657550 / Math.pow(2, map.getZoom());
+      if (def.maxScale && scaleNow > def.maxScale) dpi = Math.max(4, Math.floor(dpi * def.maxScale / scaleNow * 0.97));
       const bounds = new google.maps.LatLngBounds(fromMerc(box[0], box[1]), fromMerc(box[2], box[3]));
       const zoomUrl = def.byZoom ? (def.byZoom.find(b => map.getZoom() >= b[0]) || [0, def.url])[1] : null;
       parts.forEach(s => {
@@ -1291,7 +1294,7 @@
       Object.keys(zoning.subs).forEach(i => { const s = zoning.subs[i]; if (s.on && !want.has(+i)) { s.h.hide(); s.on = false; } });
       show.forEach(o => {
         let sub = zoning.subs[o.i];
-        if (!sub) sub = zoning.subs[o.i] = { on: false, h: o.s.t === 'x' ? makeImageLayer({ id: 'zoning', type: 'arcgis', url: o.s.u, layers: o.s.l, opacity: 0.6, swatch: '#D9A441', layerDefs: () => o.s.w ? o.s.l.map(id => id + ':' + o.s.w).join(';') : null }) : o.s.t === 'g' ? makeStaticZoning(o.s) : makeZoningFeatures(o.s) };
+        if (!sub) sub = zoning.subs[o.i] = { on: false, h: o.s.t === 'x' ? makeImageLayer({ id: 'zoning', type: 'arcgis', url: o.s.u, layers: o.s.l, opacity: 0.6, swatch: '#D9A441', maxScale: o.s.ms, layerDefs: () => o.s.w ? o.s.l.map(id => id + ':' + o.s.w).join(';') : null }) : o.s.t === 'g' ? makeStaticZoning(o.s) : makeZoningFeatures(o.s) };
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
       if (z < 11) return;
@@ -1391,7 +1394,7 @@
   const splitLayer = u => { const m = u.match(/^(.*)\/(\d+)$/); return { url: m[1], id: +m[2] }; };
   function makeServerDrawn(src, rowId) {
     const s = splitLayer(src.u);
-    return makeImageLayer({ id: rowId, type: 'arcgis', url: s.url, layers: [s.id], opacity: 0.95, layerDefs: () => src.w ? s.id + ':' + src.w : null });
+    return makeImageLayer({ id: rowId, type: 'arcgis', url: s.url, layers: [s.id], opacity: 0.95, maxScale: src.ms, layerDefs: () => src.w ? s.id + ':' + src.w : null });
   }
   const RINGS = [50, 100, 250, 500, 1000, 2000];
   const quick = (pr, ms) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms || 12000))]);

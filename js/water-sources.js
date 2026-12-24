@@ -97,8 +97,8 @@ window.SIGHT_WATER = [
   { n: 'City of Washington', u: 'https://services9.arcgis.com/XJQY4dA859jS0YKi/arcgis/rest/services/Utility_Map_gdb/FeatureServer/4', b: [-77.143, 35.5, -76.955, 35.634], f: { d: 'DIAMETER', m: 'MATERIAL', y: 'INSTALLDATE' } },
   { n: 'Town of Kure Beach', u: 'https://services5.arcgis.com/FZXMbeNU6M1BTHki/arcgis/rest/services/KureUtilityService/FeatureServer/12', b: [-77.919, 33.971, -77.899, 34.012], w: "Type IS NULL OR Type NOT IN ('Hydrant Lateral')", f: { d: 'DIAMETER', m: 'MATERIAL' } },
   { n: 'City of Saluda', u: 'https://services1.arcgis.com/UTZTmZoX2rsa9yFA/arcgis/rest/services/Saluda_Water_Mains/FeatureServer/5', b: [-82.427, 35.216, -82.266, 35.252], f: { d: 'Sizes', m: 'Material' } },
-  { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Water_Utility_Network/Public_Water_Distribution_Network_Viewer/MapServer/515001', b: [-78.046, 35.319, -77.87, 35.449], x: 1, f: {} },
-  { n: 'Moore County Public Utilities', u: 'https://gis.moorecountync.gov/server/rest/services/PublicUtilities/PublicWorksPublicMapLayers/MapServer/0', b: [-79.69, 35.065, -79.114, 35.522], x: 1, f: {} },
+  { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Water_Utility_Network/Public_Water_Distribution_Network_Viewer/MapServer/515001', b: [-78.046, 35.319, -77.87, 35.449], x: 1, ms: 3000, f: {} },
+  { n: 'Moore County Public Utilities', u: 'https://gis.moorecountync.gov/server/rest/services/PublicUtilities/PublicWorksPublicMapLayers/MapServer/0', b: [-79.69, 35.065, -79.114, 35.522], x: 1, ms: 50000, f: {} },
   { n: 'Burke County', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/9', b: [-81.703, 35.576, -81.4, 35.766], w: "status IS NULL OR status = 'InService'", x: 1, f: {} }
 ];
 

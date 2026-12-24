@@ -123,9 +123,9 @@ window.SIGHT_SEWER = [
   { n: 'Maggie Valley Sanitary District (Haywood County map)', u: 'https://maps.haywoodcountync.gov/arcgis/rest/services/Land_Records/Public_Access/MapServer/29', k: 'g', b: [-83.118, 35.505, -82.998, 35.602], f: {} },
   { n: 'Town of Manteo', u: 'https://services8.arcgis.com/OHIX1STz0qn125TB/arcgis/rest/services/WasteWater/FeatureServer/3', k: 'g', b: [-75.685, 35.886, -75.635, 35.922], f: { d: 'Diameter', m: 'Material', y: 'YEAR' } },
   { n: 'Town of Wrightsville Beach (2017 map)', u: 'https://services3.arcgis.com/XyPkMiF0OxEhc77I/arcgis/rest/services/2016_Sewer_Line_Cleaning_Mapv5/FeatureServer/10', k: 'g', b: [-77.833, 34.183, -77.772, 34.241], w: "Status IS NULL OR Status NOT IN ('Abandoned')", f: { d: 'Size_', m: 'Material', y: 'YrInstall' } },
-  { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Sewer_Utility_Network/Public_Sewer_Network_Viewer/MapServer/315001', k: 'g', b: [-78.046, 35.319, -77.87, 35.449], w: 'lifecyclestatus = 8', x: 1, f: {} },
-  { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Sewer_Utility_Network/Public_Sewer_Network_Viewer/MapServer/315002', k: 'f', b: [-78.046, 35.319, -77.87, 35.449], x: 1, f: {} },
-  { n: 'Moore County Public Utilities', u: 'https://gis.moorecountync.gov/server/rest/services/PublicUtilities/PublicWorksPublicMapLayers/MapServer/1', k: 'g', b: [-79.532, 35.067, -79.264, 35.275], x: 1, f: {} },
+  { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Sewer_Utility_Network/Public_Sewer_Network_Viewer/MapServer/315001', k: 'g', b: [-78.046, 35.319, -77.87, 35.449], w: 'lifecyclestatus = 8', x: 1, ms: 3000, f: {} },
+  { n: 'City of Goldsboro', u: 'https://gis.goldsboronc.gov/arcgis/rest/services/Sewer_Utility_Network/Public_Sewer_Network_Viewer/MapServer/315002', k: 'f', b: [-78.046, 35.319, -77.87, 35.449], x: 1, ms: 3000, f: {} },
+  { n: 'Moore County Public Utilities', u: 'https://gis.moorecountync.gov/server/rest/services/PublicUtilities/PublicWorksPublicMapLayers/MapServer/1', k: 'g', b: [-79.532, 35.067, -79.264, 35.275], x: 1, ms: 50000, f: {} },
   { n: 'Burke County', u: 'https://gis.burkenc.org/arcgis/rest/services/Burke_General_Services_EDITS/MapServer/8', k: 'g', b: [-81.549, 35.631, -81.392, 35.766], w: "status IS NULL OR status = 'InService'", x: 1, f: {} }
 ];
 
