@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=35">
 <link rel="stylesheet" href="culvers/collab.css?v=1">
+<link rel="stylesheet" href="css/mobile.css?v=1">
 </head>
 <body class="gated">
 
@@ -128,6 +129,8 @@ window.SIGHT_CONFIG.defaultLayers = window.SIGHT_CONFIG.defaultLayers.filter(id 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- collab.js signs the visitor in, then loads js/app.js (the map) -->
 <script>window.CC_TEAM = 'Primrose - Raleigh';  // admins start filtered to this team</script>
+<!-- phone layout: does nothing on PCs and tablets -->
+<script src="js/mobile.js?v=1"></script>
 <script src="culvers/collab.js?v=21"></script>
 </body>
 </html>
