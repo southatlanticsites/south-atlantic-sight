@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>South Atlantic Sight</title>
+<link rel="icon" href="/assets/sas-lantern.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css?v=33">
+<link rel="stylesheet" href="/culvers/collab.css?v=1">
+</head>
+<body class="gated">
+
+<div id="gate" role="dialog" aria-labelledby="gate-h">
+  <div class="gate-card">
+    <img src="/assets/sas-lantern.png" alt="" width="58" height="58">
+    <h1 id="gate-h">South Atlantic Sight</h1>
+    <p class="gate-sub">South Atlantic Sight, by South Atlantic Sites</p>
+
+    <form id="f-login" hidden autocomplete="on">
+      <label>Email<input id="li-email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="li-pass" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="gold">Sign in</button>
+      <button type="button" id="li-forgot" class="linkish">Forgot your password?</button>
+    </form>
+
+    <form id="f-setpw" hidden autocomplete="on">
+      <p id="setpw-intro">Welcome! Set your name and a password to finish setting up your account.</p>
+      <label>Your name (shown on your notes)<input id="sp-name" type="text" autocomplete="name" required maxlength="80"></label>
+      <label>New password (8+ characters)<input id="sp-pass" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Password again<input id="sp-pass2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button type="submit" class="gold">Save and open the map</button>
+    </form>
+
+    <div id="f-none" hidden>
+      <p>Your login works, but it isn't connected to an active team right now. Contact South Atlantic Sites to restore access.</p>
+      <button type="button" id="none-out" class="linkish">Sign in as someone else</button>
+    </div>
+
+    <p id="gate-msg" role="status" aria-live="polite"></p>
+    <p class="gate-fine">Access is by invitation from South Atlantic Sites. Questions: <a href="mailto:mike@southatlanticsites.com">mike@southatlanticsites.com</a> · 919-438-0934</p>
+  </div>
+</div>
+
+<script src="/culvers/config.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="/__signin.js"></script>
+</body>
+</html>

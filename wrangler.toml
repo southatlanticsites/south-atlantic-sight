@@ -1,0 +1,7 @@
+name = "south-atlantic-sight"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "PARCELS"
+bucket_name = "sas-parcels"
