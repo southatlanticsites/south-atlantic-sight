@@ -241,7 +241,7 @@ begin
     '<p><a href="' || h(link) || '" style="background:#0B1A33;color:#fff;padding:9px 16px;border-radius:5px;text-decoration:none;display:inline-block">Open on the map</a>' ||
     ' &nbsp; <a href="' || h(gmaps) || '">Google Maps</a></p>' ||
     '<p style="color:#667;font-size:12px">Reply to this email to answer ' || h(new.created_by_name) || ' directly.</p></div>';
-  perform send_email(s.notify_email, 'Culver''s map ping: ' || coalesce(nullif(new.label, ''), 'new site') || ' (' || team_name || ')', body, who.email);
+  perform send_email(s.notify_email, 'South Atlantic Sight ping: ' || coalesce(nullif(new.label, ''), 'new site') || ' (' || team_name || ')', body, who.email);
   return new;
 exception when others then
   raise warning 'ping email failed: %', sqlerrm;   -- never block the ping because of email
@@ -269,7 +269,7 @@ begin
   select name into team_name from teams where id = new.team_id;
   link := s.map_url || '#c=' || round(p.lat::numeric, 5) || ',' || round(p.lng::numeric, 5) || '&z=17&p=' || p.id;
   perform send_email(s.notify_email,
-    'Culver''s map note: ' || coalesce(nullif(p.label, ''), 'pinged site') || ' (' || team_name || ')',
+    'South Atlantic Sight note: ' || coalesce(nullif(p.label, ''), 'pinged site') || ' (' || team_name || ')',
     '<div style="font-family:Arial,sans-serif;font-size:15px;color:#0B1A33;line-height:1.5"><p><b>' || h(new.author_name) ||
     '</b> added a note on <b>' || h(coalesce(nullif(p.label, ''), 'a pinged site')) || '</b>:</p><blockquote style="border-left:3px solid #C9A249;margin:0;padding:4px 12px">' ||
     replace(h(new.body), chr(10), '<br>') || '</blockquote><p><a href="' || h(link) || '">Open on the map</a></p></div>',

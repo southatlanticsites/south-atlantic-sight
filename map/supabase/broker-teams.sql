@@ -201,7 +201,7 @@ begin
     ' &nbsp; <a href="' || h(gmaps) || '">Google Maps</a></p>' ||
     '<p style="color:#667;font-size:12px">Reply to this email to answer ' || h(new.created_by_name) || ' directly.</p></div>';
   perform send_email(public.team_alert_email(new.team_id),
-    case when bt then 'Map ping: ' else 'Culver''s map ping: ' end || coalesce(nullif(new.label, ''), 'new site') || ' (' || team_name || ')', body, who.email);
+    case when bt then 'Map ping: ' else 'South Atlantic Sight ping: ' end || coalesce(nullif(new.label, ''), 'new site') || ' (' || team_name || ')', body, who.email);
   return new;
 exception when others then
   raise warning 'ping email failed: %', sqlerrm;
@@ -222,7 +222,7 @@ begin
   link := case when bt then 'https://map.southatlanticsites.com/' else s.map_url end
           || '#c=' || round(p.lat::numeric, 5) || ',' || round(p.lng::numeric, 5) || '&z=17&p=' || p.id;
   perform send_email(public.team_alert_email(new.team_id),
-    case when bt then 'Map note: ' else 'Culver''s map note: ' end || coalesce(nullif(p.label, ''), 'pinged site') || ' (' || team_name || ')',
+    case when bt then 'Map note: ' else 'South Atlantic Sight note: ' end || coalesce(nullif(p.label, ''), 'pinged site') || ' (' || team_name || ')',
     '<div style="font-family:Arial,sans-serif;font-size:15px;color:#0B1A33;line-height:1.5"><p><b>' || h(new.author_name) ||
     '</b> added a note on <b>' || h(coalesce(nullif(p.label, ''), 'a pinged site')) || '</b>:</p><blockquote style="border-left:3px solid #C9A249;margin:0;padding:4px 12px">' ||
     replace(h(new.body), chr(10), '<br>') || '</blockquote><p><a href="' || h(link) || '">Open on the map</a></p></div>',
