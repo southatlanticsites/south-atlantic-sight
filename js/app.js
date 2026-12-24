@@ -885,6 +885,7 @@
         const tol = idf.tol || 1;
         const geom = tol <= 1 ? { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint' } : { geometry: envelope(latLng, tol), geometryType: 'esriGeometryEnvelope' };
         const base = { inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: !!idf.geometry, outSR: 4326, geometryPrecision: 6, resultRecordCount: 5 };
+        if (idf.src && idf.src.w) base.where = idf.src.w;
         // Zoning polygons often leave out the street, so widen the search a little when the exact point misses.
         return arc(url + '/query', Object.assign({}, geom, base)).then(d => (d.features && d.features.length) || !idf.src ? d :
           arc(url + '/query', Object.assign({ geometry: envelope(latLng, 5), geometryType: 'esriGeometryEnvelope' }, base))).then(d => {
@@ -1233,6 +1234,7 @@
         if (my !== seq || !vis) return;
         data.forEach(f => data.remove(f));
         sets.forEach(gj => {
+          cleanFeatures(gj);
           gj.features.forEach(f => { f.properties = { __z: zKey(f.properties || {}, src) }; delete f.id; });
           data.addGeoJson(gj);
         });
@@ -1274,6 +1276,7 @@
       (overlays.length ? '<p class="sublead">Overlay: ' + overlays.map(o => esc(o.o)).join('; ') + '</p>' : '') +
       '<p class="fineprint">' + esc(src.foot || 'From Johnston County\'s official zoning files (county and town zoning), refreshed weekly on this map. Confirm with the county or town planning office.') + '</p>' }];
   }
+  const zArea = s => (s.b[2] - s.b[0]) * (s.b[3] - s.b[1]);   // towns before counties
   H.zoning = {
     show() { zoning.visible = true; this.refresh(); },
     hide() { zoning.visible = false; Object.keys(zoning.subs).forEach(i => { const s = zoning.subs[i]; if (s.on) { s.h.hide(); s.on = false; } }); },
@@ -1283,26 +1286,26 @@
       if (!b) return;
       const sw = b.getSouthWest(), ne = b.getNorthEast();
       const hits = z >= 11 ? ZSRC.map((s, i) => ({ s: s, i: i })).filter(o => o.s.b[0] < ne.lng() && o.s.b[2] > sw.lng() && o.s.b[1] < ne.lat() && o.s.b[3] > sw.lat()) : [];
-      const show = hits.filter(o => z >= o.s.z).slice(0, 12);
+      const show = hits.filter(o => z >= o.s.z).slice(0, 24);
       const want = new Set(show.map(o => o.i));
       Object.keys(zoning.subs).forEach(i => { const s = zoning.subs[i]; if (s.on && !want.has(+i)) { s.h.hide(); s.on = false; } });
       show.forEach(o => {
         let sub = zoning.subs[o.i];
-        if (!sub) sub = zoning.subs[o.i] = { on: false, h: o.s.t === 'x' ? makeImageLayer({ id: 'zoning', type: 'arcgis', url: o.s.u, layers: o.s.l, opacity: 0.6, swatch: '#D9A441' }) : o.s.t === 'g' ? makeStaticZoning(o.s) : makeZoningFeatures(o.s) };
+        if (!sub) sub = zoning.subs[o.i] = { on: false, h: o.s.t === 'x' ? makeImageLayer({ id: 'zoning', type: 'arcgis', url: o.s.u, layers: o.s.l, opacity: 0.6, swatch: '#D9A441', layerDefs: () => o.s.w ? o.s.l.map(id => id + ':' + o.s.w).join(';') : null }) : o.s.t === 'g' ? makeStaticZoning(o.s) : makeZoningFeatures(o.s) };
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
       if (z < 11) return;
       const wait = hits.filter(o => z < o.s.z).map(o => o.s.n);
-      rowState('zoning', !hits.length ? 'No zoning source is loaded for this area yet.' :
+      rowState('zoning', !hits.length ? 'No zoning map is published online for this area. Many rural counties have no county zoning at all; check with the county planning office.' :
         (show.length ? 'Sources in this view: ' + show.map(o => o.s.n).join('; ') + '.' : '') + (wait.length ? ' Zoom in more for ' + wait.join('; ') + '.' : ''), 'info');
     },
     identify(lat, lng) {
       const out = [];
-      ZSRC.filter(s => lng >= s.b[0] && lng <= s.b[2] && lat >= s.b[1] && lat <= s.b[3]).slice(0, 6).forEach(s => {
+      ZSRC.filter(s => lng >= s.b[0] && lng <= s.b[2] && lat >= s.b[1] && lat <= s.b[3]).sort((p, q) => zArea(p) - zArea(q)).slice(0, 9).forEach(s => {
         if (s.t === 'g') { out.push({ local: () => zStaticIdentify(s, lat, lng) }); return; }
         const foot = '<p class="fineprint">From the public map service for ' + esc(s.n) + (s.d ? ', catalog entry dated ' + esc(s.d) : '') + '. Zoning changes often; confirm with the planning office.</p>';
         if (s.t === 'x' && s.l.length > 1) out.push({ service: true, url: s.u, layers: s.l, title: 'Zoning', tol: 1, src: s, foot: foot });
-        else s.l.slice(0, 6).forEach(id => out.push({ url: s.u + '/' + id, title: 'Zoning: ' + s.n, tol: 1, pick: s.f, src: s, foot: foot }));
+        else s.l.slice(0, 8).forEach(id => out.push({ url: s.u + '/' + id, title: 'Zoning: ' + s.n, tol: 1, pick: s.f, src: s, foot: foot }));
       });
       return out;
     }
@@ -1316,11 +1319,20 @@
   const jcSewer = makeGridLayer(jcSewerDef);
   const sewer = { vis: false, subs: {} };
   const sVal = (a, f) => f && a[f] != null && String(a[f]).trim() !== '' ? a[f] : null;
-  const sDiam = v => { const n = parseFloat(v); return isFinite(n) && n > 0 && n < 200 ? n : null; };
+  const sDiam = v => { const n = parseFloat(v); return isFinite(n) && n > 0 && n < 97 ? n : null; };
   const sYear = v => { if (v == null || v === '') return null; const n = +v; if (!isFinite(n)) return null; const y = Math.abs(n) > 1e9 ? new Date(n).getUTCFullYear() : n; return y >= 1910 && y <= 2100 ? Math.round(y) : null; };
   const sKind = (src, a) => src.f.t && /force|press|vacuum|^\s*fm\s*$/i.test(String(a[src.f.t] || '')) ? 'f' : src.k;
   const sFields = src => ['d', 'm', 'y', 'o', 't'].map(k => src.f[k]).filter(Boolean).join(',') || '*';
   function sewerStyle(kind, d) { return { clickable: false, strokeColor: kind === 'f' ? '#C2410C' : '#15803D', strokeOpacity: 0.9, strokeWeight: d >= 16 ? 4 : d >= 10 ? 3 : 2 }; }
+  // Some servers send extra height or measure values that can be empty; Google rejects a whole batch over one of those, so keep longitude and latitude only.
+  function flatGeom(g) {
+    if (!g || !g.coordinates) return null;
+    const ok = p => typeof p[0] === 'number' && typeof p[1] === 'number';
+    const walk = c => !Array.isArray(c[0]) ? c : (Array.isArray(c[0][0]) ? c.map(walk).filter(x => x.length) : c.filter(ok).map(p => [p[0], p[1]]));
+    const c = Array.isArray(g.coordinates[0]) ? walk(g.coordinates) : ok(g.coordinates) ? [g.coordinates[0], g.coordinates[1]] : [];
+    return c.length ? { type: g.type, coordinates: c } : null;
+  }
+  const cleanFeatures = gj => { gj.features = (gj.features || []).filter(f => (f.geometry = flatGeom(f.geometry))); return gj; };
   function makeSewerSource(src, styleFn, rowId, what) {
     styleFn = styleFn || sewerStyle; rowId = rowId || 'sewer'; what = what || 'sewer';
     const data = new google.maps.Data();
@@ -1345,6 +1357,7 @@
         if (my !== seq || !vis) return;
         data.forEach(f => data.remove(f));
         all.forEach(gj => {
+          cleanFeatures(gj);
           gj.features.forEach(f => { const a = f.properties || {}; f.properties = { k: sKind(src, a), d: sDiam(sVal(a, src.f.d)) }; delete f.id; });
           data.addGeoJson(gj);
         });
@@ -1373,12 +1386,48 @@
       return { inside: true, html: '<p class="sublead">Inside a ' + esc(a.n) + ' (' + esc(a.src) + '). ' + esc(a.note || '') + '</p>' };
     } catch (e) { return null; }
   }
+  // Some servers draw their pipes but do not release coordinates (x: 1). Those are shown as the server's picture, and a click
+  // counts lines within set distances instead of measuring to a line.
+  const splitLayer = u => { const m = u.match(/^(.*)\/(\d+)$/); return { url: m[1], id: +m[2] }; };
+  function makeServerDrawn(src, rowId) {
+    const s = splitLayer(src.u);
+    return makeImageLayer({ id: rowId, type: 'arcgis', url: s.url, layers: [s.id], opacity: 0.95, layerDefs: () => src.w ? s.id + ':' + src.w : null });
+  }
+  const RINGS = [50, 100, 250, 500, 1000, 2000];
+  const quick = (pr, ms) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms || 12000))]);
+  async function ringNearest(src, lat, lng) {
+    const n = await Promise.all(RINGS.map(d => arc(src.u + '/query', { where: src.w || '1=1', geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, distance: d, units: 'esriSRUnit_Foot',
+      spatialRel: 'esriSpatialRelIntersects', returnCountOnly: true }).then(j => j.count || 0)));
+    const i = n.findIndex(c => c > 0);
+    return i < 0 ? null : { ft: RINGS[i], within: true };
+  }
+  const utilFt = c => c.within ? 'Within ' + num(c.ft) + ' feet, straight line (this utility does not release exact pipe locations)' : 'About ' + num(Math.round(c.ft / 10) * 10) + ' feet away, straight line';
+  const utilShort = o => (o.within ? 'within ' + num(o.ft) : 'about ' + num(Math.round(o.ft / 10) * 10)) + ' ft';
+  // Who serves this spot: EPA's statewide water service areas, and the state's 2004 sewer areas (EPA's sewer map reuses them).
+  const EPA_WATER = 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/Water_System_Boundaries/FeatureServer/0';
+  const NC_2004 = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Water_Sewer_2004/MapServer/2';
+  const ptQ = (lat, lng, f) => ({ geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: f, returnGeometry: false });
+  async function waterAreaNote(lat, lng) {
+    try {
+      const j = await quick(arc(EPA_WATER + '/query', Object.assign({ where: "Primacy_Agency = 'NC'" }, ptQ(lat, lng, 'PWS_Name,Symbology_Field,Population_Served_Count'))), 9000);
+      const a = (j.features || []).map(f => f.attributes).sort((x, y) => (y.Population_Served_Count || 0) - (x.Population_Served_Count || 0));
+      if (!a.length) return '<p class="sublead">Outside every water system\'s service area on the EPA map, so likely on a private well. Confirm with the county.</p>';
+      return '<p class="sublead">Water service area: ' + a.slice(0, 2).map(x => esc(x.PWS_Name) + (x.Symbology_Field === 'Modeled' ? ' (area estimated by EPA)' : '')).join('; ') + '. From EPA\'s service-area map; being inside does not guarantee a main at the lot.</p>';
+    } catch (e) { return ''; }
+  }
+  async function sewerAreaNote(lat, lng) {
+    try {
+      const j = await quick(arc(NC_2004 + '/query', ptQ(lat, lng, 'sssyname')), 9000);
+      const a = (j.features || []).map(f => f.attributes.sssyname).filter(Boolean);
+      return a.length ? '<p class="sublead">Inside the sewer area of ' + esc(a[0]) + ' on the state\'s 2004 map, the latest statewide one.</p>' : '';
+    } catch (e) { return ''; }
+  }
   const sHit = (s, w, so, e, n) => s.b[0] < e && s.b[2] > w && s.b[1] < n && s.b[3] > so;
   function nearestInGeoJson(gj, lat, lng) {
     const [px, py] = worldPx(lat, lng);
     let best = null;
     (gj.features || []).forEach(f => {
-      const g = f.geometry; if (!g) return;
+      const g = flatGeom(f.geometry); if (!g) return;
       const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
       lines.forEach(line => {
         const a = [];
@@ -1392,8 +1441,9 @@
   async function sewerNearest(lat, lng) {
     const R = SEWER_REACH, cands = [];
     const srcs = SSRC.filter(s => sHit(s, lng - R, lat - R, lng + R, lat + R));
-    const jobs = srcs.map(src => arc(src.u + '/query', { where: src.w || '1=1', geometry: [lng - R, lat - R, lng + R, lat + R].join(','), geometryType: 'esriGeometryEnvelope', inSR: 4326,
-      spatialRel: 'esriSpatialRelIntersects', outFields: sFields(src), outSR: 4326, f: 'geojson', resultRecordCount: 2000, geometryPrecision: 6 })
+    const jobs = srcs.map(src => src.x ? quick(ringNearest(src, lat, lng)).then(b => { if (b) cands.push({ ft: b.ft, within: true, util: src.n, kind: src.k }); }).catch(() => cands.push({ err: src.n })) :
+      quick(arc(src.u + '/query', { where: src.w || '1=1', geometry: [lng - R, lat - R, lng + R, lat + R].join(','), geometryType: 'esriGeometryEnvelope', inSR: 4326,
+      spatialRel: 'esriSpatialRelIntersects', outFields: sFields(src), outSR: 4326, f: 'geojson', resultRecordCount: 2000, geometryPrecision: 6 }))
       .then(gj => { const b = nearestInGeoJson(gj, lat, lng); if (b) cands.push({ ft: b.ft, util: sVal(b.a, src.f.o) ? String(sVal(b.a, src.f.o)).trim() + ' (via ' + src.n + ')' : src.n,
         kind: sKind(src, b.a), d: sDiam(sVal(b.a, src.f.d)), m: sVal(b.a, src.f.m), y: sYear(sVal(b.a, src.f.y)) }); })
       .catch(() => cands.push({ err: src.n })));
@@ -1402,27 +1452,27 @@
       const p = jcSewer.meta().props[b.c] || [];
       cands.push({ ft: b.ft, util: 'Johnston County Public Utilities', kind: /Force/.test(p[0] || '') ? 'f' : 'g', d: p[1], m: p[2], y: p[3] });
     }).catch(() => {}));
-    const areaP = sAreaNote(lat, lng);
+    const areaP = sAreaNote(lat, lng), area04P = sewerAreaNote(lat, lng);
     await Promise.all(jobs);
-    const area = await areaP;
+    const area = await areaP, area04 = await area04P;
     const ok = cands.filter(c => !c.err).sort((a, b) => a.ft - b.ft), errs = cands.filter(c => c.err).map(c => c.err);
     const foot = '<p class="fineprint">From each utility\'s public sewer map. Capacity, depth, allocation and permission to connect have to be confirmed with the utility. Private lines are not shown.' +
       (errs.length ? ' Not responding just now: ' + esc(Array.from(new Set(errs)).join('; ')) + '.' : '') + '</p>';
-    if (!ok.length && area) return [{ title: 'Public sewer', html: area.html + '<p class="sublead">Fayetteville PWC does not publish its sewer pipes; it sends a utility map for a parcel on request.</p>' + foot }];
+    if (!ok.length && area) return [{ title: 'Public sewer', html: '<p class="sublead">No mapped public sewer line within about 2,000 feet.</p>' + area.html + foot }];
     if (!ok.length) {
       const covered = srcs.length || gridCovers(jcSewer, lat, lng);
-      return [{ title: 'Public sewer', html: '<p class="sublead">' + (covered ? 'No mapped public sewer line within about 2,000 feet.' : 'No public sewer map is loaded for this area yet. Durham, Greensboro, Burlington, High Point, Clayton, Fayetteville PWC, CFPUA (Wilmington) and several other utilities do not publish theirs.') + '</p>' + foot }];
+      return [{ title: 'Public sewer', html: '<p class="sublead">' + (covered ? 'No mapped public sewer line within about 2,000 feet.' : 'No utility here publishes a sewer pipe map. That does not mean there is no sewer: ask the town or county utility.') + '</p>' + area04 + foot }];
     }
     const c = ok[0], mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 3.28084, at = c.ft <= Math.max(12, 10 * mpp);
     const rows = [['Utility', c.util], ['Type', c.kind === 'f' ? 'Force main (pressure)' : 'Gravity sewer'], ['Diameter (in)', c.d], ['Material', c.m], ['Year installed', c.y]]
       .map(r => r[1] != null && r[1] !== '' ? '<dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd>' : '').join('');
     const others = [];
     ok.slice(1).forEach(o => { if (o.util !== c.util && others.length < 2 && !others.some(x => x.util === o.util)) others.push(o); });
-    return [{ title: at ? 'Public sewer line' : 'Nearest public sewer line', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + (c.kind === 'f' ? 'force main' : 'gravity sewer')) + '</p>' +
-      '<p class="sublead">' + (at ? 'At this spot' : 'About ' + num(Math.round(c.ft / 10) * 10) + ' feet away, straight line') + '</p><dl>' + rows + '</dl>' +
+    return [{ title: at && !c.within ? 'Public sewer line' : 'Nearest public sewer line', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + (c.kind === 'f' ? 'force main' : 'gravity sewer')) + '</p>' +
+      '<p class="sublead">' + (at && !c.within ? 'At this spot' : utilFt(c)) + '</p><dl>' + rows + '</dl>' +
       (area ? area.html : '') +
-      (c.ft > 1000 ? '<p class="sublead">Some utilities (Durham, Greensboro, Burlington, High Point, Clayton, Fayetteville PWC, CFPUA in Wilmington and others) do not publish their sewer maps, so a closer line may exist. Check with the town.</p>' : '') +
-      (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', about ' + num(Math.round(o.ft / 10) * 10) + ' ft').join('; ') + '</p>' : '') + foot }];
+      (c.ft > 1000 ? area04 + '<p class="sublead">Some utilities (Charlotte, Durham, Greensboro, Winston-Salem, High Point, Wilmington and others) do not publish their sewer maps, so a closer line may exist. Check with the town.</p>' : '') +
+      (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', ' + utilShort(o)).join('; ') + '</p>' : '') + foot }];
   }
   H.sewer = {
     show() { sewer.vis = true; jcSewer.show(); sAreaShow(true); this.refresh(); },
@@ -1438,11 +1488,11 @@
       Object.keys(sewer.subs).forEach(i => { const s = sewer.subs[i]; if (s.on && !want.has(+i)) { s.h.hide(); s.on = false; } });
       show.forEach(o => {
         let sub = sewer.subs[o.i];
-        if (!sub) sub = sewer.subs[o.i] = { on: false, h: makeSewerSource(o.s) };
+        if (!sub) sub = sewer.subs[o.i] = { on: false, h: o.s.x ? makeServerDrawn(o.s, 'sewer') : makeSewerSource(o.s) };
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
       const names = Array.from(new Set(hits.map(o => o.s.n)));
-      rowState('sewer', !names.length ? 'No city or town sewer map in this view (Johnston County pipes show where available).' :
+      rowState('sewer', !names.length ? 'No utility in this view publishes a sewer pipe map.' :
         (z >= SEWER_ZOOM ? 'In this view: ' : 'Zoom in to see pipes from: ') + names.join('; ') + '.', 'info');
     },
     identify(lat, lng) { return [{ local: () => sewerNearest(lat, lng) }]; }
@@ -1485,8 +1535,9 @@
   async function waterNearest(lat, lng) {
     const R = SEWER_REACH, cands = [];
     const srcs = WSRC.filter(s => sHit(s, lng - R, lat - R, lng + R, lat + R));
-    const jobs = srcs.map(src => arc(src.u + '/query', { where: src.w || '1=1', geometry: [lng - R, lat - R, lng + R, lat + R].join(','), geometryType: 'esriGeometryEnvelope', inSR: 4326,
-      spatialRel: 'esriSpatialRelIntersects', outFields: sFields(src), outSR: 4326, f: 'geojson', resultRecordCount: 2000, geometryPrecision: 6 })
+    const jobs = srcs.map(src => src.x ? quick(ringNearest(src, lat, lng)).then(b => { if (b) cands.push({ ft: b.ft, within: true, util: src.n, kind: src.k }); }).catch(() => cands.push({ err: src.n })) :
+      quick(arc(src.u + '/query', { where: src.w || '1=1', geometry: [lng - R, lat - R, lng + R, lat + R].join(','), geometryType: 'esriGeometryEnvelope', inSR: 4326,
+      spatialRel: 'esriSpatialRelIntersects', outFields: sFields(src), outSR: 4326, f: 'geojson', resultRecordCount: 2000, geometryPrecision: 6 }))
       .then(gj => { const b = nearestInGeoJson(gj, lat, lng); if (b) cands.push({ ft: b.ft, util: sVal(b.a, src.f.o) ? String(sVal(b.a, src.f.o)).trim() + ' (via ' + src.n + ')' : src.n,
         d: sDiam(sVal(b.a, src.f.d)), m: sVal(b.a, src.f.m), y: sYear(sVal(b.a, src.f.y)) }); })
       .catch(() => cands.push({ err: src.n })));
@@ -1496,26 +1547,28 @@
       cands.push({ ft: b.ft, util: 'Johnston County Public Utilities', d: p[1], m: p[2], y: p[3] });
     }).catch(() => {}));
     let hyd = null;
-    jobs.push(hydrantNearest(lat, lng).then(h => { hyd = h; }));
+    jobs.push(quick(hydrantNearest(lat, lng)).then(h => { hyd = h; }).catch(() => {}));
+    const areaP = waterAreaNote(lat, lng);
     await Promise.all(jobs);
     const ok = cands.filter(c => !c.err).sort((a, b) => a.ft - b.ft), errs = cands.filter(c => c.err).map(c => c.err);
+    const area = await areaP;
     const hydLine = h => '<p class="sublead">Nearest public fire hydrant: about ' + num(Math.max(10, Math.round(h.ft / 10) * 10)) + ' feet away (' + esc(h.src) + '). A public hydrant sits on a public water main, so a main runs close to it; its size is not published.</p>';
     const foot = '<p class="fineprint">From each utility\'s public water map. Pressure, fire flow, capacity and permission to connect have to be confirmed with the utility. Private lines are not shown.' +
       (errs.length ? ' Not responding just now: ' + esc(Array.from(new Set(errs)).join('; ')) + '.' : '') + '</p>';
-    if (!ok.length && hyd) return [{ title: 'Public water (from fire hydrants)', html: '<p class="lead">Water main near a hydrant about ' + num(Math.max(10, Math.round(hyd.ft / 10) * 10)) + ' feet away</p>' + hydLine(hyd) + foot }];
+    if (!ok.length && hyd) return [{ title: 'Public water (from fire hydrants)', html: '<p class="lead">Water main near a hydrant about ' + num(Math.max(10, Math.round(hyd.ft / 10) * 10)) + ' feet away</p>' + hydLine(hyd) + area + foot }];
     if (!ok.length) {
       const covered = srcs.length || gridCovers(jcWater, lat, lng);
-      return [{ title: 'Public water', html: '<p class="sublead">' + (covered ? 'No mapped public water main within about 2,000 feet.' : 'No public water map is loaded for this area yet. Raleigh Water, Durham, Greensboro, Burlington, CFPUA (Wilmington), Fayetteville PWC and several other utilities do not publish their mains (Durham, Garner, Burlington and Wilmington hydrants are shown instead where available).') + '</p>' + foot }];
+      return [{ title: 'Public water', html: '<p class="sublead">' + (covered ? 'No mapped public water main within about 2,000 feet.' : 'No utility here publishes a water main map.') + '</p>' + area + foot }];
     }
     const c = ok[0], mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 3.28084, at = c.ft <= Math.max(12, 10 * mpp);
     const rows = [['Utility', c.util], ['Diameter (in)', c.d], ['Material', c.m], ['Year installed', c.y]]
       .map(r => r[1] != null && r[1] !== '' ? '<dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd>' : '').join('');
     const others = [];
     ok.slice(1).forEach(o => { if (o.util !== c.util && others.length < 2 && !others.some(x => x.util === o.util)) others.push(o); });
-    return [{ title: at ? 'Public water main' : 'Nearest public water main', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + 'water main') + '</p>' +
-      '<p class="sublead">' + (at ? 'At this spot' : 'About ' + num(Math.round(c.ft / 10) * 10) + ' feet away, straight line') + '</p><dl>' + rows + '</dl>' +
-      (hyd && hyd.ft < c.ft - 50 ? hydLine(hyd) : c.ft > 1000 ? '<p class="sublead">Some utilities (Raleigh Water, Durham, Greensboro, Burlington, CFPUA, Fayetteville PWC and others) do not publish their water maps, so a closer main may exist.</p>' : '') +
-      (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', about ' + num(Math.round(o.ft / 10) * 10) + ' ft').join('; ') + '</p>' : '') + foot }];
+    return [{ title: at && !c.within ? 'Public water main' : 'Nearest public water main', html: '<p class="lead">' + esc((c.d ? c.d + '-inch ' : '') + 'water main') + '</p>' +
+      '<p class="sublead">' + (at && !c.within ? 'At this spot' : utilFt(c)) + '</p><dl>' + rows + '</dl>' +
+      (hyd && hyd.ft < c.ft - 50 ? hydLine(hyd) : c.ft > 1000 ? '<p class="sublead">Some utilities (Raleigh Water, Charlotte, Durham, Greensboro, Winston-Salem, High Point, Wilmington and others) do not publish their water maps, so a closer main may exist.</p>' : '') + area +
+      (others.length ? '<p class="sublead">Also nearby: ' + others.map(o => esc(o.util) + ', ' + utilShort(o)).join('; ') + '</p>' : '') + foot }];
   }
   H.water = {
     show() { water.vis = true; jcWater.show(); this.refresh(); },
@@ -1542,12 +1595,12 @@
       Object.keys(water.subs).filter(k => k[0] !== 'h').forEach(i => { const s = water.subs[i]; if (s.on && !want.has(+i)) { s.h.hide(); s.on = false; } });
       show.forEach(o => {
         let sub = water.subs[o.i];
-        if (!sub) sub = water.subs[o.i] = { on: false, h: makeSewerSource(o.s, waterStyle, 'water', 'water') };
+        if (!sub) sub = water.subs[o.i] = { on: false, h: o.s.x ? makeServerDrawn(o.s, 'water') : makeSewerSource(o.s, waterStyle, 'water', 'water') };
         if (!sub.on) { sub.on = true; sub.h.show(); } else sub.h.refresh();
       });
       const hnames = this.hydrants(z, sw, ne);
       const names = Array.from(new Set(hits.map(o => o.s.n)));
-      rowState('water', !names.length && !hnames.length ? 'No city or town water map in this view (Johnston County mains show where available).' :
+      rowState('water', !names.length && !hnames.length ? 'No utility in this view publishes a water main map. Turn on "Water service areas" to see who serves it.' :
         (names.length ? (z >= SEWER_ZOOM ? 'In this view: ' : 'Zoom in to see mains from: ') + names.join('; ') + '. ' : '') +
         (hnames.length ? (z >= HYD_ZOOM ? 'Fire hydrants (mains not published): ' : 'Zoom 15+ for fire hydrants from: ') + hnames.join('; ') + '.' : ''), 'info');
     },
