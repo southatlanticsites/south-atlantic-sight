@@ -1,0 +1,99 @@
+/* Phone layout. Every rule is under html.phone, which js/mobile.js sets only on a small touch screen. */
+html.phone,html.phone body{overflow:hidden;overscroll-behavior:none}
+html.phone{--base:66px;--lift:0px;-webkit-text-size-adjust:100%}
+html.phone #app{display:block;position:fixed;inset:0;height:auto}
+html.phone #stage{position:absolute;inset:0 0 var(--base) 0}
+html.phone #panel-toggle{display:none}
+html.phone button,html.phone select,html.phone a,html.phone label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* 16px or larger stops iPhones zooming in when a box is tapped */
+html.phone input,html.phone select,html.phone textarea,html.phone .pl-filters select,html.phone .ping-box textarea,html.phone .gate-card input{font-size:16px}
+
+/* top bar */
+html.phone #m-top{position:absolute;top:8px;left:8px;right:8px;z-index:8}
+html.phone #m-bar{display:flex;background:var(--navy);border-radius:10px;box-shadow:0 2px 8px rgba(11,26,51,.4)}
+html.phone #search{flex:1;min-width:0;margin:0;border:0;background:transparent}
+html.phone #search select{max-width:94px;padding:0 2px 0 10px;height:48px}
+html.phone #search input{height:48px;padding:0 10px;text-overflow:ellipsis}
+html.phone #search button{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+html.phone #m-menu-btn{flex:0 0 48px;height:48px;background:none;border:0;border-left:1px solid var(--line);color:var(--cream);display:grid;place-items:center;padding:0}
+html.phone #search-results{margin:6px 0 0;background:var(--navy);border-radius:10px;max-height:min(46vh,340px);box-shadow:0 2px 8px rgba(11,26,51,.4)}
+html.phone #search-results.picked{max-height:112px}
+html.phone #search-results>button{min-height:48px;padding:10px 12px;font-size:15px}
+html.phone #search-results .sr-bar button,html.phone #search-results .sr-bar select{min-height:40px}
+html.phone #m-menu{margin-top:6px;background:var(--navy);border-radius:10px;box-shadow:0 2px 8px rgba(11,26,51,.4);max-height:calc(100dvh - 80px);overflow:auto}
+html.phone #m-menu[hidden]{display:none}
+html.phone #brand{padding:14px 16px 10px}
+html.phone #me{margin:0 16px 8px;align-items:center;font-size:14px}
+html.phone #me-out{min-height:44px;font-size:14px}
+html.phone #m-menu>button{display:block;width:100%;min-height:48px;text-align:left;padding:0 16px;background:none;border:0;border-top:1px solid var(--line);color:var(--cream);font-size:15px}
+html.phone #fine{display:block;padding:12px 16px}
+
+/* sheet */
+html.phone #panel{position:absolute;left:0;right:0;bottom:0;width:auto;height:66px;z-index:6;border:0;border-radius:14px 14px 0 0;box-shadow:0 -2px 12px rgba(11,26,51,.4);transition:height .22s ease-out;overflow:hidden}
+html.phone #panel.drag{transition:none}
+html.phone #m-handle{flex:none;height:22px;background:none;border:0;padding:0;display:grid;place-items:center;touch-action:none;color:var(--cream)}
+html.phone #m-handle i{width:40px;height:4px;border-radius:2px;background:#6f7d96}
+html.phone #m-handle span{display:none}
+html.phone #m-sum{flex:none;padding:0 16px 10px;display:grid;gap:2px;touch-action:none}
+html.phone #m-sum[hidden]{display:none}
+html.phone #m-sum b{font-size:17px;line-height:1.25;font-weight:600}
+html.phone #m-sum small{font-size:14px;color:#c9cfdb}
+html.phone #tabs{flex:none;padding:0 6px;touch-action:none}
+html.phone #tabs button{min-height:46px;padding:0 2px;font-size:14.5px}
+html.phone #tabpanes{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;font-size:15px}
+html.phone #tabpanes section{padding:6px 16px 28px}
+
+/* finger-sized controls inside the sheet */
+html.phone .layer label{min-height:44px;align-items:center;gap:12px}
+html.phone .layer input[type=checkbox]{width:24px;height:24px;margin:0}
+html.phone .layer .sw{margin-top:0;margin-bottom:0}
+html.phone .layer .meta,html.phone .key,html.phone .sub{margin-left:36px;font-size:13.5px}
+html.phone .layer .more{min-height:36px;font-size:13.5px}
+html.phone .sub select{min-height:44px}
+html.phone .chips{gap:8px}
+html.phone .chips button{min-height:40px;padding:0 14px;font-size:14px}
+html.phone button.linkish{min-height:40px;font-size:14px}
+html.phone button.gold{min-height:46px;padding:0 18px;font-size:15px}
+html.phone .pl-filters select,html.phone .fld select,html.phone .ping-head select,html.phone .adform input,html.phone .adform select{min-height:44px}
+html.phone .plist button{min-height:52px}
+html.phone .pl-main small,html.phone .fineprint,html.phone .spot-head p,html.phone .item .m,html.phone .card p{font-size:13.5px}
+html.phone .spot-head p a{display:inline-block;padding:10px 4px}
+html.phone .rings th,html.phone .rings td{padding-left:8px}
+
+/* on the map */
+html.phone #tools{top:64px;right:8px;max-width:none;flex-wrap:nowrap}
+html.phone #tools button{min-height:44px;padding:0 14px;font-size:14px}
+html.phone #measure{top:116px;right:8px;left:8px;justify-content:space-between}
+html.phone #measure button{min-height:44px;min-width:44px;padding:0 10px}
+html.phone #legend{left:8px;right:auto;bottom:calc(34px + var(--lift));max-width:min(230px,58vw);max-height:26vh;font-size:12px}
+html.phone #status{bottom:calc(26px + var(--lift));left:8px;max-width:calc(100% - 80px)}
+html.phone #legend:not([hidden]) ~ #status{bottom:auto;top:116px}
+html.phone #m-loc{position:absolute;right:10px;bottom:calc(30px + var(--lift));width:52px;height:52px;border-radius:50%;border:0;background:var(--navy);color:var(--gold2);display:grid;place-items:center;padding:0;box-shadow:0 2px 8px rgba(11,26,51,.45);transition:bottom .22s ease-out}
+html.phone #m-loc.busy{opacity:.6}
+html.phone #m-msg{position:absolute;left:8px;right:8px;top:120px;z-index:7;background:var(--navy);color:var(--cream);border-radius:8px;padding:12px 14px;font-size:15px;box-shadow:0 2px 8px rgba(11,26,51,.4)}
+html.phone #m-msg[hidden]{display:none}
+html.phone .mk-me{width:18px;height:18px;border-radius:50%;background:#1A73E8;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5)}
+html.phone #m-open{display:none}
+
+/* held sideways: details on the left at full height, map on the right */
+@media (min-width:561px){
+  html.phone{--side:min(340px,44vw)}
+  html.phone #stage{inset:0 0 0 var(--side)}
+  html.phone #m-top{right:auto;left:6px;top:6px;width:calc(var(--side) - 12px)}
+  html.phone #panel{top:58px;right:auto;width:var(--side);height:auto;border-radius:0;box-shadow:none;transition:none}
+  html.phone #app{background:var(--navy)}
+  html.phone #search input,html.phone #search select,html.phone #m-menu-btn{height:44px}
+  html.phone #m-handle{height:30px;touch-action:auto;font-size:13px}
+  html.phone #m-handle i{display:none}
+  html.phone #m-handle span{display:inline;color:var(--mist)}
+  html.phone #tabs button{min-height:40px;font-size:13.5px}
+  html.phone #tools{top:8px}
+  html.phone #measure{top:60px;left:auto}
+  html.phone #m-msg{left:auto;top:60px;width:300px}
+  html.phone #legend:not([hidden]) ~ #status{top:8px;max-width:calc(100% - 220px)}
+  html.phone.m-closed #panel{display:none}
+  html.phone.m-closed #stage{inset:0}
+  html.phone.m-closed #m-open{display:block;position:absolute;left:8px;top:60px;z-index:5;min-height:44px;padding:0 14px;border:0;border-radius:8px;background:var(--navy);color:var(--cream);box-shadow:0 2px 8px rgba(11,26,51,.4)}
+}
+@media (prefers-reduced-motion:reduce){html.phone #panel,html.phone #m-loc{transition:none}}
+@media print{html.phone #m-top,html.phone #m-loc,html.phone #m-open,html.phone #m-msg{display:none}}
