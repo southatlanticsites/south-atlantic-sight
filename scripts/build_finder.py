@@ -2,6 +2,9 @@
 
 Usage:  python3 scripts/build_finder.py <folder of the south-atlantic-sight-parcels repo> [county dir ...]
 
+The Cloudflare publish job reruns this whenever the parcel copy has changed (.github/workflows/cloudflare.yml).
+The files committed in data/finder/ are the fallback if that build fails.
+
 Uses only what the two repos already hold: the hosted parcels and NCDOT 2025 volumes (data/traffic/detail). Needs shapely 2 and numpy.
 Each file: 4-byte little-endian header length, JSON header, then the columns in header order, all gzipped (name ends .bin so
 servers leave it alone). A row points at a cell file and carries a hash of the parcel ID, because the weekly parcel refresh can reorder rows.
@@ -10,7 +13,7 @@ import collections, datetime, glob, gzip, json, math, os, re, struct, sys, zlib
 import numpy as np, shapely
 from shapely import LineString, Point, Polygon, STRtree
 
-HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.join(HERE, '..'); OUT = os.path.join(REPO, 'data', 'finder')
+HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.join(HERE, '..'); OUT = os.environ.get('FINDER_OUT') or os.path.join(REPO, 'data', 'finder')
 LAT0 = 35.5
 KX = 111412.84 * math.cos(math.radians(LAT0)) - 93.5 * math.cos(math.radians(3 * LAT0)); KY = 110941.0
 MIN_ACRES = 0.15

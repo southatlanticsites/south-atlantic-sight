@@ -25,6 +25,23 @@ jobs:
         with: { repository: southatlanticsites/south-atlantic-sight-parcels, path: parcels }
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
+      # Parcel finder index: rebuilt (about 4 minutes) only when the parcel copy, the traffic data or the script changed; otherwise the last build is reused.
+      # If anything goes wrong, the copy committed in data/finder is published instead.
+      - id: src
+        run: echo "sha=$(git -C parcels rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: finder
+        uses: actions/cache@v4
+        with: { path: /tmp/finder, key: "finder-${{ steps.src.outputs.sha }}-${{ hashFiles('scripts/build_finder.py', 'data/traffic/detail/*.json') }}" }
+      - name: Parcel finder index
+        if: steps.finder.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          pip install --quiet --break-system-packages shapely numpy
+          FINDER_OUT=/tmp/finder-new PYTHONDONTWRITEBYTECODE=1 python3 -u scripts/build_finder.py parcels
+          python3 -c "import json;i=json.load(open('/tmp/finder-new/index.json'))['counties'];assert len(i)>=23 and sum(c['n'] for c in i)>1700000,'finder index looks wrong'"
+          rm -rf /tmp/finder && mv /tmp/finder-new /tmp/finder
+      - name: Use the new finder index
+        run: if [ -f /tmp/finder/index.json ]; then cp /tmp/finder/* data/finder/; fi; python3 -c "import json;print('finder index built',json.load(open('data/finder/index.json'))['built'])"
       - name: Parcel files to storage (only what changed)
         env:
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}         # key limited to the sas-parcels bucket

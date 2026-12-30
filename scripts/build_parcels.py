@@ -15,6 +15,7 @@ Layout per county (cell = 0.01 degree square):
 data/parcels/index.json lists the counties built, with bounds.
 
         python3 scripts/build_parcels.py --county-direct           (only the ones that come straight from the county)
+        python3 scripts/build_parcels.py --state                   (only the ones from NC OneMap)
 Usage:  python3 scripts/build_parcels.py Johnston [Wake ...]      (county names as NC OneMap spells them)
         python3 scripts/build_parcels.py --regions                 (all counties in COUNTIES below)
 Raw pages are cached in $PARCEL_CACHE (default /tmp/parcel_cache) so reruns are quick.
@@ -264,4 +265,5 @@ def main(names):
 
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if a != '--force']
-    main(COUNTIES if args == ['--regions'] else county_sources.NAMES if args == ['--county-direct'] else args)
+    main(COUNTIES if args == ['--regions'] else county_sources.NAMES if args == ['--county-direct'] else
+         [c for c in COUNTIES if c not in county_sources.NAMES] if args == ['--state'] else args)
