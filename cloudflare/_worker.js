@@ -12,7 +12,7 @@ const PUBLIC = new Set(['/__signin.js', '/assets/sas-lantern.png', '/css/app.css
 const OPEN = /^\/data\/areas-(county|place|msa|csa)\.geojson$/;
 
 // the parcel finder is for South Atlantic Sites admins and active brokers only, not clients (Mike, 2026-12-30)
-const STAFF = /^\/(parcel-finder|data\/finder)(\/|$)/i;
+const STAFF = /^\/(parcel-finder|data\/finder|data\/power)(\/|$)/i;
 
 const tokens = new Map(), access = new Map();
 let keys = null, keysAt = 0;
