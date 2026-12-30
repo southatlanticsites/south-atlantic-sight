@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -rf dist; mkdir dist
-cp -r index.html assets css js data culvers map primrose scooters parkway-raleigh dist/
+cp -r index.html assets css js data culvers map primrose scooters parkway-raleigh parcel-finder dist/
 find dist -name supabase -type d -prune -exec rm -r {} +
 find dist -name '*.md' -delete
 rm -f dist/data/geocode_cache.json
