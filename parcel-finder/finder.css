@@ -20,7 +20,7 @@
 .pf-b{background:none;border:1px solid var(--gold);color:var(--gold2);border-radius:6px;padding:8px 14px;cursor:pointer}
 .pf-b:disabled{opacity:.55;cursor:default}
 .pf-warn{color:#FCA5A5}
-#pf-list{list-style:none;margin:8px 0;padding:0}
+#pf-list,#sf-list{list-style:none;margin:8px 0;padding:0}
 .pf-i{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:9px 0;cursor:pointer}
 .pf-i:hover{background:var(--navy2)}
 .pf-i b{display:block;font-weight:600;overflow-wrap:anywhere}
@@ -28,3 +28,14 @@
 .pf-i .pf-r{color:var(--cream)}
 .pf-i .pf-k{margin-top:4px;padding-left:8px;border-left:2px solid var(--gold)}
 @media print{#pf{display:none}}
+/* Sold tab */
+#sf{padding-top:4px}
+#sf input[type=date]{color-scheme:dark}
+#sf small{color:var(--mist)}
+.sf-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;border:1px solid #fff}
+#sf-list .pf-i .sf-src{color:var(--cream);font-size:12px}
+.pf-i .sf-flag{color:#FCA5A5}
+.sf-med{margin:10px 0 2px}
+/* this page has up to seven tabs */
+#tabs{padding:0 6px}
+#tabs button{padding-left:2px;padding-right:2px;font-size:13px;white-space:nowrap}

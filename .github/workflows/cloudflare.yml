@@ -51,7 +51,7 @@ jobs:
           sudo dpkg -i /tmp/rclone.deb >/dev/null   # Ubuntu's older version logs false errors with this storage
           export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare
           export RCLONE_CONFIG_R2_ENDPOINT=https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
-          rclone sync parcels r2:sas-parcels --include '*.json' --checksum --fast-list --transfers 64 --checkers 64 --stats 30s --stats-one-line -v 2>&1 | grep -v ': Copied' | tail -40
+          rclone sync parcels r2:sas-parcels --filter '- /_staff/**' --filter '+ *.json' --filter '- *' --checksum --fast-list --transfers 64 --checkers 64 --stats 30s --stats-one-line -v 2>&1 | grep -v ': Copied' | tail -40
           exit ${PIPESTATUS[0]}
       - name: Map
         run: |

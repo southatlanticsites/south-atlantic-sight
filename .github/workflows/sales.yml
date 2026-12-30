@@ -1,0 +1,56 @@
+name: Recorded sales (brokers only)
+
+# Reads recorded sale prices from 19 counties' public records and saves them in private storage (_staff/sales/ in the sas-parcels bucket).
+# The files must never be committed, uploaded as an artifact or printed: this repo is public and clients may not have them (Mike, 2026-12-30).
+# Runs after the parcel copy is rebuilt (Sundays 7:23 UTC, and the 2nd of the month 6:41 UTC). A county that does not answer keeps its earlier sales and the run shows as failed.
+on:
+  schedule:
+    - cron: "43 9 * * 0"
+    - cron: "41 8 2 * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/build_sales.py, .github/workflows/sales.yml]
+permissions:
+  contents: read
+concurrency: sales
+jobs:
+  sales:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ENDPOINT: https://03a297fdb90ce6b5210c892ae9fee9ad.r2.cloudflarestorage.com
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: southatlanticsites/south-atlantic-sight-parcels, path: parcels }
+      - run: |
+          pip install --quiet --break-system-packages shapely numpy openpyxl
+          curl -sfL -o /tmp/rclone.deb https://github.com/rclone/rclone/releases/latest/download/rclone-current-linux-amd64.deb || curl -sfL -o /tmp/rclone.deb https://downloads.rclone.org/rclone-current-linux-amd64.deb
+          sudo dpkg -i /tmp/rclone.deb >/dev/null
+      - name: Last run's files (the running history)
+        run: |
+          mkdir -p /tmp/prev && rclone copy r2:sas-parcels/_staff/sales /tmp/prev
+          if [ -f /tmp/prev/index.txt ]; then mv /tmp/prev/index.txt /tmp/prev/index.json; fi
+      - name: Read the counties
+        id: build
+        continue-on-error: true
+        run: SALES_PREV=/tmp/prev SALES_OUT=/tmp/sales PYTHONDONTWRITEBYTECODE=1 python3 -u scripts/build_sales.py parcels
+      - name: Save to private storage
+        run: |
+          python3 - <<'P'
+          import json, os
+          new = json.load(open('/tmp/sales/index.json'))['counties']; p = '/tmp/prev/index.json'; old = json.load(open(p))['counties'] if os.path.exists(p) else []
+          assert len(new) >= max(15, len(old)) and sum(c['n'] for c in new) > 0.9 * max(1000000, sum(c['n'] for c in old)), 'sales index looks wrong, nothing saved'
+          P
+          mv /tmp/sales/index.json /tmp/sales/index.txt     # not .json: the parcel sync clears .json files it does not know
+          rclone copy /tmp/sales r2:sas-parcels/_staff/sales --exclude index.txt && rclone copyto /tmp/sales/index.txt r2:sas-parcels/_staff/sales/index.txt
+          echo saved
+      - name: Report counties that kept their earlier sales
+        if: steps.build.outcome == 'failure'
+        run: exit 1

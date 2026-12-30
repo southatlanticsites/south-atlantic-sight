@@ -855,7 +855,7 @@
     add('Land value', a.landval ? money(a.landval) : null);
     add('Building value', a.improvval ? money(a.improvval) : null);
     add(a.dateLabel || 'Last sale', a.saledate ? new Date(a.saledate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) : esc(a.saledatetx || ''));
-    add('Last recorded price', a.price ? money(a.price) + (a.pricedate ? ' (' + new Date(a.pricedate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) + ')' : '') : null);
+    if (window.SIGHT_STAFF) add('Last recorded price', a.price ? money(a.price) + (a.pricedate ? ' (' + new Date(a.pricedate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) + ')' : '') : null);
     add('Land use', esc(a.parusedesc || ''));
     add('Year built', a.structyear ? String(a.structyear) : null);
     add('Owner mailing', esc(mail));

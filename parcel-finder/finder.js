@@ -163,6 +163,7 @@
   F.hash = s => crc(new TextEncoder().encode(s || '')) & 0xffff;
   const cells = new Map();
   const cell = (dir, k) => { const id = dir + '/' + k; if (!cells.has(id)) cells.set(id, fetch(PARCELS + dir + '/a/' + k + '.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { cells.delete(id); throw e; })); return cells.get(id); };
+  F.cell = cell; F.regions = REGIONS;                     // shared with the Sold tab (sold.js)
   // the parcel copy is refreshed on its own schedule and can reorder rows: trust the row number only when the parcel ID still agrees
   F.row = (rows, i, hash, ac) => {
     const ok = r => r && F.hash(r[0]) === hash && (ac == null || Math.abs((r[5] || 0) - ac) < 0.01);
@@ -311,6 +312,7 @@
 
   // ---------------------------------------------------------------- start: South Atlantic Sites sign-ins only
   if (!window.document || !window.SIGHT_LAYERS) return;
+  F.first = location.hash === '#sold' ? 'sold' : '';      // parcel-finder/#sold opens on the Sold tab
   const hub = window.SIGHT_BEFORE_APP;
   window.SIGHT_BEFORE_APP = async function (S) {
     if (!S.me.is_admin && !(S.me.is_broker && !S.me.broker_suspended)) { location.replace(new URL('/', location.origin).href); await new Promise(() => {}); }
@@ -318,8 +320,8 @@
   };
   document.addEventListener('sight:ready', async () => {
     // no parcel finder on phones (Mike, 2026-12-30): js/mobile.js marks them with html.phone
-    if (document.documentElement.classList.contains('phone')) { ['#tabs [data-tab=find]', '#tab-find'].forEach(q => $(q).remove()); window.SIGHT.showTab('pings'); return; }
-    window.SIGHT.showTab('find');
+    if (document.documentElement.classList.contains('phone')) { ['#tabs [data-tab=find]', '#tab-find', '#tabs [data-tab=sold]', '#tab-sold'].forEach(q => $(q).remove()); window.SIGHT.showTab('pings'); return; }
+    window.SIGHT.showTab(F.first || 'find');
     try { F.idx = await fetch('data/finder/index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); form(); }
     catch (e) { console.error('finder', e); $('#tab-find').innerHTML = '<p class="empty">The parcel finder did not load. Reload the page to try again.</p>'; }
   });

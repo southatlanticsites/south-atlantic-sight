@@ -11,8 +11,10 @@ const PUBLIC = new Set(['/__signin.js', '/assets/sas-lantern.png', '/css/app.css
 // Census county, town and metro outlines: the invite-client function reads these without a sign-in when a broker's client is approved
 const OPEN = /^\/data\/areas-(county|place|msa|csa)\.geojson$/;
 
-// the parcel finder is for South Atlantic Sites admins and active brokers only, not clients (Mike, 2026-12-30)
-const STAFF = /^\/(parcel-finder|data\/finder|data\/power|map\/usable\.js)(\/|$)/i;
+// the parcel finder and the recorded sales are for South Atlantic Sites admins and active brokers only, not clients (Mike, 2026-12-30)
+const STAFF = /^\/(parcel-finder|data\/finder|data\/power|data\/sales|map\/(usable|sales)\.js)(\/|$)/i;
+
+const PRICED = /^(cumberland|pender|sampson)\/a\//;
 
 const tokens = new Map(), access = new Map();
 let keys = null, keysAt = 0;
@@ -119,16 +121,27 @@ function finish(r, cc) {
   return out;
 }
 
-async function parcel(req, env, ctx, url) {
+async function parcel(req, env, ctx, url, staff) {
+  const key = decodeURIComponent(url.pathname.slice('/parcels/'.length));
+  if (!/^[a-z][\w./-]*\.json$/.test(key) || key.includes('..')) return json({ error: 'missing' }, 404);   // the same storage holds _staff/, which only sales() below may hand out
   const ck = new Request('https://sas-pass.internal' + url.pathname), cache = caches.default;
   let r = await cache.match(ck);
   if (!r) {
-    const o = await env.PARCELS.get(decodeURIComponent(url.pathname.slice('/parcels/'.length)));
+    const o = await env.PARCELS.get(key);
     if (!o) return json({ error: 'missing' }, 404);
     r = new Response(o.body, { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=86400', etag: o.httpEtag } });
     ctx.waitUntil(cache.put(ck, r.clone()));
   }
+  // clients do not get sale prices (Mike, 2026-12-30): Cumberland, Pender and Sampson rows carry them as columns 13 and 14
+  if (PRICED.test(key) && !(await staff())) r = new Response(JSON.stringify((await r.json()).map(x => x.slice(0, 12))), { headers: { 'content-type': 'application/json' } });
   return finish(r, 'private, max-age=86400');
+}
+
+// recorded sales: private storage, admins and active brokers only. The caller has already checked the person.
+async function sales(env, path) {
+  const m = /^\/data\/sales\/([a-z_]+\.(?:bin|json))$/.exec(path), o = m && await env.PARCELS.get('_staff/sales/' + m[1].replace('.json', '.txt'));
+  if (!o) return json({ error: 'missing' }, 404);
+  return finish(new Response(o.body, { headers: { 'content-type': m[1].endsWith('.json') ? 'application/json' : 'application/octet-stream', etag: o.httpEtag } }), 'private, max-age=3600');
 }
 
 export default {
@@ -149,7 +162,8 @@ export default {
     if (STAFF.test(path) && !(await allowed(who, token, env, ctx, false, true))) {
       return /^\/parcel-finder\/?(index(\.html)?)?$/i.test(path) ? Response.redirect(url.origin + '/', 302) : json({ error: 'noaccess' }, 403);
     }
-    if (p.startsWith('/parcels/')) return parcel(req, env, ctx, url);
+    if (path.startsWith('/data/sales/')) return sales(env, path);
+    if (p.startsWith('/parcels/')) return parcel(req, env, ctx, url, () => allowed(who, token, env, ctx, false, true));
     const r = await env.ASSETS.fetch(req);
     if (/text\/html/.test(r.headers.get('content-type') || '')) {
       return new HTMLRewriter().on('head', { element(e) { e.prepend('<script src="/__pass.js"></script>', { html: true }); } }).transform(finish(r, 'no-store'));

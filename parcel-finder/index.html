@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <base href="../">
-<title>Parcel finder (test) | South Atlantic Sight</title>
+<title>Parcel finder and sold comps | South Atlantic Sight</title>
 <link rel="icon" href="assets/sas-lantern.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="css/app.css?v=37">
 <link rel="stylesheet" href="culvers/collab.css?v=1">
 <link rel="stylesheet" href="css/mobile.css?v=1">
-<link rel="stylesheet" href="parcel-finder/finder.css?v=1">
+<link rel="stylesheet" href="parcel-finder/finder.css?v=2">
 </head>
 <body class="gated">
 
@@ -49,7 +49,7 @@
       <img src="assets/sas-lantern.png" alt="" width="46" height="46">
       <div>
         <h1>South Atlantic Sight</h1>
-        <p>Parcel finder test, by <a href="https://www.southatlanticsites.com" target="_blank" rel="noopener">South Atlantic Sites</a></p>
+        <p>Parcel finder and sold comps, by <a href="https://www.southatlanticsites.com" target="_blank" rel="noopener">South Atlantic Sites</a></p>
       </div>
     </header>
     <div id="me"><span id="me-name"></span><span id="me-team"></span><button type="button" id="me-out" class="linkish">Sign out</button></div>
@@ -69,6 +69,7 @@
 
     <nav id="tabs" role="tablist">
       <button role="tab" data-tab="find" aria-selected="false">Find</button>
+      <button role="tab" data-tab="sold" aria-selected="false">Sold</button>
       <button role="tab" data-tab="pings" aria-selected="true">Pings</button>
       <button role="tab" data-tab="layers" aria-selected="false">Layers</button>
       <button role="tab" data-tab="here" aria-selected="false">This spot</button>
@@ -77,6 +78,7 @@
 
     <div id="tabpanes">
       <section id="tab-find" role="tabpanel" hidden><p class="loading">Loading…</p></section>
+      <section id="tab-sold" role="tabpanel" hidden><p class="loading">Loading…</p></section>
       <section id="tab-pings" role="tabpanel">
         <p class="empty">Loading your team's pings…</p>
       </section>
@@ -123,10 +125,11 @@ window.COLLAB_MAP = 'hub'; // invite emails link back to this map
 <script src="culvers/config.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- collab.js signs the visitor in, then loads js/app.js (the map) -->
-<script src="map/hub.js?v=7"></script>
-<script src="parcel-finder/finder.js?v=2"></script>
+<script src="map/hub.js?v=8"></script>
+<script src="parcel-finder/finder.js?v=3"></script>
+<script src="parcel-finder/sold.js?v=1"></script>
 <!-- phone layout: does nothing on PCs and tablets -->
 <script src="js/mobile.js?v=1"></script>
-<script src="culvers/collab.js?v=31"></script>
+<script src="culvers/collab.js?v=32"></script>
 </body>
 </html>
