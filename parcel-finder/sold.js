@@ -104,7 +104,8 @@
       const C = D.C, x = h.lng * 1e5, y = h.lat * 1e5, near = h.v.datePart === 3 ? 100 : 380; let best = null;
       for (let i = 0; i < D.H.n && C.day[i] >= h.day - near; i++) {
         if (C.day[i] > h.day + near || Math.abs(C.lng[i] - x) > 3000 || Math.abs(C.lat[i] - y) > 3000) continue;
-        if (!h.v.shapes.some(p => T.inside(p, C.lat[i] / 1e5, C.lng[i] / 1e5)) && Math.hypot(C.lng[i] - x, C.lat[i] - y) > 12) continue;
+        if (!h.v.shapes.some(p => T.inside(p, C.lat[i] / 1e5, C.lng[i] / 1e5)) && Math.hypot(C.lng[i] - x, C.lat[i] - y) > 12 &&
+          !(C.n[i] > 1 && h.price && Math.abs(C.day[i] - h.day) <= 5 && Math.abs(C.pr[i] - h.price) <= h.price * 0.02 && Math.hypot(C.lng[i] - x, C.lat[i] - y) < 1000)) continue;     // the dot of a joined sale is on its largest parcel
         const gap = Math.abs(C.day[i] - h.day); if (!best || gap < best.gap) best = { i: i, gap: gap };
       }
       if (best) { h.cr = { c: c, D: D, i: best.i, price: C.pr[best.i], day: C.day[best.i], n: C.n[best.i], tot: C.tot[best.i] }; if (!h.ac) { h.ac = C.ac[best.i]; h.acCo = true; } drop.add(c.dir + '/' + best.i); }
