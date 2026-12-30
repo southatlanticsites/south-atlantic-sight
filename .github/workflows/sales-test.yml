@@ -1,0 +1,51 @@
+name: Sales test (temporary)
+on:
+  push:
+    branches: [sold-comps-test]
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: southatlanticsites/south-atlantic-sight-parcels, path: parcels }
+      - run: pip install --quiet --break-system-packages shapely numpy openpyxl
+      - id: b
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          SALES_OUT=/tmp/sales PYTHONDONTWRITEBYTECODE=1 python3 -u scripts/build_sales.py parcels $(cat .sales-only 2>/dev/null) 2>&1 | tee /tmp/log.txt
+      - run: |
+          cat > /tmp/c.pem <<'K'
+          -----BEGIN CERTIFICATE-----
+          MIID+TCCAmGgAwIBAgIUFUXUybMFm/ib9MpFMYKojsrDUv4wDQYJKoZIhvcNAQEL
+          BQAwDDEKMAgGA1UEAwwBdDAeFw0yNjEyMzAxODU1MTZaFw0yNzAxMjkxODU1MTZa
+          MAwxCjAIBgNVBAMMAXQwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDX
+          mgw1VkS75dYhgXHiL2OGLxc1WcbPvDulnLpSjHBhFvw34jXxZL6oT1I7tso0+v/Q
+          GJGrxb+Z29yy3ntKgGArP5NJ0q0wD1p2etz9fRoPGUnMqD0CeNDJdxZbSkLF+8rg
+          iqLkk6bj4S4R55fcUC3UNSOu5SC6qONAkYgEV0N1PILGEsX9A8DudHe0NTRm/Q2f
+          EHr2yvHGBXr6fpzUAoZoSak8CLDVckIhH9SXQsv/TGt/hAZfC7fZzOe0WSvSJWh0
+          OKZwNUY7+1qttNXxeIP9iUgg5SbFSVcsIvp3DjoGzwL4FLr4M/6WlkNG1uoPWWyb
+          FYCJmNn9f4EAMKyXw3noE3iUH6MJLI6XwOJqUq6/ob6ZwmUGO6sKOWkBMEFN2VPY
+          NLy6W1UUHjYtwxTCsDQLM5Ubj2UVzV7zbHYnQIHFZvXqfguZYk9BTHYPC8vGxOUZ
+          7qVwIiNu5RWiBFl05g8ew2Bst96NT+3iOBgAEMsViNEhIezaPNBE/Bleg1VOByMC
+          AwEAAaNTMFEwHQYDVR0OBBYEFJlB0+TN7gYQ7kEKGqKnljBcoNs6MB8GA1UdIwQY
+          MBaAFJlB0+TN7gYQ7kEKGqKnljBcoNs6MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZI
+          hvcNAQELBQADggGBAIUeYv59LukCntLzbrCcK2bmTRNl7tcvGvVK39cBs93I0zrA
+          QIabsfXw64xoY7hNS8MfobYJq4djnY2xiaG8hhysgVpkXM9s3KSmXZ/XqMuCvPq2
+          +7CK0dn8JDaWoHEZ9scfoKLSK+MEvyWg09x0mWrqu/S1pjq1u1eB2Ym4H3VlIE5/
+          mzf9z/ZiAbaserdw2h6x36U3GrN6/dIdawnrBN1Ug0H8UkLXdIjhZsJAL130MmJV
+          VFuQA0O2NV+YBk4/hhchbK8IAsSGIF/UahkSGf98OLFR9yYWlvDi7gsRw2lhc0bR
+          EcYA48gDm4+G/Q+MB+9ZeOHYGdp9FmfwZbxIWgtg1LHtdinRqsNlEoX4QwzeyH4o
+          0zF4oH9/TYnwXoRIScFNYvJVx29TM9PvfIg1ttg6SwzekwrUyiuRNeqfLziKpPya
+          +xitx0bqwTzJ2it+50CcqRKPjysLyIaKSY1e2ab5aFTNY6gvsWoEEX6ZWYlWz1N4
+          cfZgOF0oLw8WxQQV7g==
+          -----END CERTIFICATE-----
+          K
+          mkdir /tmp/o && cd /tmp/o && git init -q -b sold-comps-out && cp /tmp/log.txt .
+          tar c -C /tmp sales | openssl cms -encrypt -binary -stream -aes256 -outform DER -out sales.enc /tmp/c.pem
+          git add -A && git -c user.name=sight-data-bot -c user.email=actions@users.noreply.github.com commit -qm "test output, encrypted"
+          git push -q --force https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} sold-comps-out
