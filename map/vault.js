@@ -70,7 +70,7 @@ window.SIGHT_VAULT = async function (S) {
     if (x.layer === 'cases') {
       return '<p>' + tag + '<b>' + esc(x.title || x.no) + '</b></p>' + table([['Case', x.no], ['Location', x.name || x.city], ['Type', x.type], ['Status', x.status || x.stage], ['Use', x.use], ['Acres', x.ac], ['Homes proposed', x.units], ['Square feet proposed', x.sf ? x.sf.toLocaleString('en-US') : ''],
         ['Zoning', x.zoning], ['Zoning requested', x.to], ['Applicant or engineer', x.applicant], ['Filed', x.filed], ['Hearing', x.hearing], ['Decided', x.decided], ['Checked on', x.asOf]]) +
-        (x.by === 'record' ? '' : '<p class="fineprint">Placed by street address or parcel ID. The site can cover more land than the outline shows.</p>') +
+        (x.by === 'record' ? '' : '<p class="fineprint">Placed by street address or parcel ID. The site may include more land than this parcel.</p>') +
         (web(x.src) ? '<p class="fineprint"><a href="' + esc(x.src) + '" target="_blank" rel="noopener">City or county source</a></p>' : '') + NOTE(x);
     }
     const per = x.kind === 'closed' && x.price ? (x.ac ? usd(x.price / x.ac) + ' an acre' : '') + (x.ac && x.sf ? ', ' : '') + (x.sf ? usd(x.price / x.sf) + ' a sq ft' : '') : '';
