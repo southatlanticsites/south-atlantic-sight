@@ -137,6 +137,10 @@ dd{margin:0;overflow-wrap:anywhere}
 .mk-vault.comps{border-radius:50%}
 .mk-vault.distress{border-radius:4px}
 .mk-vault.resolved{opacity:.5}
+details.meta summary{cursor:pointer;color:var(--gold2)}
+.vault-wait{margin:6px 0 0;padding-left:16px;max-height:260px;overflow:auto}
+.vault-wait li{margin:0 0 6px}
+.vault-wait a{color:var(--cream)}
 .mk{position:absolute;transform:translate(-50%,-50%);cursor:pointer;white-space:nowrap;user-select:none}
 .mk-news{min-width:22px;height:22px;border-radius:11px;color:#fff;font-size:12px;font-weight:600;text-align:center;line-height:19px;padding:0 5px;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .mk-place{min-width:24px;height:24px;border-radius:12px;background:#C62828;color:#fff;font-size:12px;font-weight:700;text-align:center;line-height:20px;padding:0 4px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:pointer}

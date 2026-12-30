@@ -23,11 +23,11 @@ window.SIGHT_VAULT = async function (S) {
       note: 'From the SAS Vault: unpaid property tax, tax foreclosures and layoff notices. Faded pins are resolved. Each card gives the date it was checked; confirm with the county before you call.' }
   ];
 
-  let rows = null, loading = null;
+  let rows = null, loading = null, info = {};
   function load() {
     if (!loading) loading = S.sb.from('team_files').select('body').eq('key', KEY).limit(1).then(r => {
       if (r.error || !r.data.length) { loading = null; throw new Error('vault pins'); }
-      rows = r.data[0].body.rows;
+      rows = r.data[0].body.rows; info = r.data[0].body;
       rows.forEach(x => { x.shapes = (x.rings || []).map(decode); });
     });
     return loading;
@@ -67,6 +67,18 @@ window.SIGHT_VAULT = async function (S) {
       '<p class="fineprint">Price not verified against the deed.</p>' + NOTE(x);
   }
 
+  // under the layer's name: when the vault was last copied, and which notes have no pin
+  function status(d) {
+    const box = document.querySelector('#tab-layers input[data-id="' + d.id + '"]'), el = box && box.closest('.layer').querySelector('.extra');
+    if (!el) return;
+    const t = new Date(/T/.test(info.asOf) ? info.asOf : info.asOf + 'T12:00:00'), old = Date.now() - t > 2 * 864e5;
+    const wait = (info.waiting || []).filter(w => w.layer === d.layer && !w.skip);
+    el.innerHTML = '<div class="meta">Copied from the vault ' + esc(t.toLocaleString('en-US', /T/.test(info.asOf) ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' })) +
+      (old ? '. <b>The nightly copy has not run for ' + Math.floor((Date.now() - t) / 864e5) + ' days.</b>' : '') + '</div>' +
+      (wait.length ? '<details class="meta"><summary>' + wait.length + (wait.length === 1 ? ' note has' : ' notes have') + ' no pin yet</summary><ul class="vault-wait">' + wait.map(w =>
+        '<li><a href="https://drive.google.com/file/d/' + encodeURIComponent(w.note) + '/view" target="_blank" rel="noopener">' + esc(w.name) + '</a><br>' + esc(w.why) + '</li>').join('') + '</ul></details>' : '');
+  }
+
   const handlers = {};
   DEFS.forEach(d => {
     let marks = [], want = false;
@@ -83,6 +95,7 @@ window.SIGHT_VAULT = async function (S) {
             m.color = KIND[x.kind].c;
             marks.push(m);
           }));
+          status(d);
         }).catch(e => console.error('vault', e));
       },
       hide() { want = false; clear(); },
