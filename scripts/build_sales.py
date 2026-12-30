@@ -24,7 +24,7 @@ D0 = datetime.date(1900, 1, 1); TODAY = datetime.date.today(); FIRST = datetime.
 STAMPS_FROM = datetime.date(1992, 1, 1)      # the deed tax has been $2 per $1,000 since August 1991; before that the sum would be wrong
 
 # flags
-MULTI, FAMILY, GOV, FORCED, COUNTY, DEED, PRICE, STAMPS, BUILT, GUESS, QUAL, MEASURED = (1 << i for i in range(12))
+MULTI, FAMILY, GOV, FORCED, COUNTY, DEED, PRICE, STAMPS, BUILT, GUESS, QUAL, MEASURED, UNSURE, PART = (1 << i for i in range(14))
 # The state's reason codes, as Forsyth County spells them out in its sales file. D (outside the study dates) and B (building not in the tax value yet) are not
 # about the sale being unfair, so they are not flagged.
 CODES = {'A': MULTI, 'E': FAMILY, 'I': GOV, 'J': GOV, 'K': GOV, 'P': FORCED, **{c: COUNTY for c in 'CFGORSX'}}
@@ -66,10 +66,10 @@ def intp(v):
     return int(s) if s.isdigit() and int(s) < 65536 else 0
 
 
-def sale(pid, date, price, st=0, fl=0, bk=None, pg=None, use=None):
-    """st: 1 = land only when it sold, 2 = with a building, 0 = not said"""
+def sale(pid, date, price, st=0, fl=0, bk=None, pg=None, use=None, tot=None):
+    """st: 1 = land only when it sold, 2 = with a building, 0 = not said. tot: what the whole deed sold for, from its tax stamps"""
     d, p = day(date), money(price); pid = str(pid or '').strip()
-    return dict(pid=pid, d=d, p=round(p), st=st, fl=fl, bk=intp(bk), pg=intp(pg), use=use) if pid and d is not None and p and 1000 <= p < 4e9 else None
+    return dict(pid=pid, d=d, p=round(p), st=st, fl=fl, bk=intp(bk), pg=intp(pg), use=use, tot=round(money(tot) or 0)) if pid and d is not None and p and 1000 <= p < 4e9 else None
 
 
 # ---------------------------------------------------------------- reading a county's server
@@ -109,7 +109,7 @@ def pull(url, fields, where='1=1', threads=3):
 
 def slots(p, pin, bk='DEED_BOOK', pg='DEED_PAGE', stamps='REVENUE_STAMPS'):
     """Durham, Guilford and Cumberland run the same tax system: a package sale (land and building), a land sale, and the tax stamps on the last deed."""
-    on = day(p.get('DEED_DATE')); ref = lambda d: (p.get(bk), p.get(pg)) if on is not None and day(d) is not None and abs(day(d) - on) <= 5 else (None, None)
+    on = day(p.get('DEED_DATE')); ref = lambda d: (p.get(bk), p.get(pg), None, (money(p.get(stamps)) or 0) * 500 if on >= (STAMPS_FROM - D0).days else 0) if on is not None and day(d) is not None and abs(day(d) - on) <= 5 else (None, None)
     a = sale(pin, p['PKG_SALE_DATE'], p['PKG_SALE_PRICE'], 2, 0, *ref(p['PKG_SALE_DATE'])); b = sale(pin, p['LAND_SALE_DATE'], p['LAND_SALE_PRICE'], 1, 0, *ref(p['LAND_SALE_DATE']))
     if a and b and a['d'] == b['d']: b = None
     out = [x for x in (a, b) if x]
@@ -119,7 +119,7 @@ def slots(p, pin, bk='DEED_BOOK', pg='DEED_PAGE', stamps='REVENUE_STAMPS'):
 def stamped(pin, date, stamps, bk, pg, have=()):
     s = money(stamps); d = day(date)
     if not s or d is None or d < (STAMPS_FROM - D0).days or any(abs(x['d'] - d) <= 45 for x in have): return []
-    x = sale(pin, date, s * 500, 0, STAMPS, bk, pg)
+    x = sale(pin, date, s * 500, 0, STAMPS, bk, pg, None, s * 500)
     return [x] if x else []
 
 
@@ -210,12 +210,12 @@ def sur(n):
 
 def chatham():
     odd = re.compile('QUIT|NON-WARR|TRUSTEE|COMMISSIONER|GUARDIAN|CORRECTION|COMBINE|SPLIT')
-    for p in pull('https://gisservices.chathamcountync.gov/opendataagol/rest/services/Cadastral/Chatham_PropertySales/MapServer/0', 'parcel_number,date_of_sale,gross_selling_price,valid_sale_flag,reason,sale_type_desc,vacant_land_yn,grantor_1,grantor_2,current_owners,py_use_code', 'gross_selling_price>=1000'):
+    for p in pull('https://gisservices.chathamcountync.gov/opendataagol/rest/services/Cadastral/Chatham_PropertySales/MapServer/0', 'parcel_number,date_of_sale,gross_selling_price,valid_sale_flag,reason,sale_type_desc,vacant_land_yn,grantor_1,grantor_2,current_owners,py_use_code,stamps', 'gross_selling_price>=1000'):
         bad = p['valid_sale_flag'] == 'N'; r = (p['reason'] or '').strip(); fl = (code(r) or (0 if r in ('D', 'B') else COUNTY)) & ~QUAL if bad else QUAL if p['valid_sale_flag'] == 'Y' else 0
         if odd.search(p['sale_type_desc'] or ''): fl |= DEED
         if any(same(g, p['current_owners']) for g in (p['grantor_1'], p['grantor_2']) if g): fl |= FAMILY
         v = p['vacant_land_yn']
-        yield sale(p['parcel_number'], p['date_of_sale'], p['gross_selling_price'], 1 if v == 'Y' else 2 if v == 'N' else 0, fl, use={'C': 3, 'I': 4, 'F': 6}.get((p['py_use_code'] or '').strip()))
+        yield sale(p['parcel_number'], p['date_of_sale'], p['gross_selling_price'], 1 if v == 'Y' else 2 if v == 'N' else 0, fl, use={'C': 3, 'I': 4, 'F': 6}.get((p['py_use_code'] or '').strip()), tot=(money(p['stamps']) or 0) * 500)
 
 
 def vac(v):
@@ -350,32 +350,43 @@ def build(src, c, sales):
         for s in ss:
             u, st, fl, tot, land = fold(s, r, uses[r[10]] if r[10] is not None else 0, g, ac)
             if s['d'] == latest[k] and owner_kind(r[1]) == 2: fl |= GOV
-            out.append(dict(k=k, h=zlib.crc32((r[0] or '').encode()) & 0xffff, x=g[0], y=g[1], ac=ac, p=s['p'], d=s['d'], u=u, st=st, fl=fl | (MEASURED if drawn else 0), n=1, v=tot, land=land, bk=s['bk'], pg=s['pg'], own=norm(r[1]), who=owner_kind(r[1]), last=s['d'] == latest[k]))
-    out = group(out)
+            out.append(dict(k=k, h=zlib.crc32((r[0] or '').encode()) & 0xffff, x=g[0], y=g[1], ac=ac, p=s['p'], d=s['d'], u=u, st=st, fl=fl | (MEASURED if drawn else 0), n=1, v=tot, land=land, bk=s['bk'], pg=s['pg'], own=norm(r[1]), who=owner_kind(r[1]), tot=s.get('tot') or 0, last=s['d'] == latest[k]))
+    out = group(out, c['dir'])
     for s in out:                                # a price far from today's tax value: often a family price, a part interest, or a whole tract's price on one lot
         # A new house sold before the county put it on the books still looks like a vacant lot: a recent sale of a small lot at many times its tax value.
         if s['st'] == 1 and not s['fl'] & BUILT and s['u'] in (0, 1, 8) and s['n'] == 1 and s['v'] and s['d'] >= (TODAY - D0).days - 1100 and 150000 <= s['p'] <= 3e6 and s['p'] >= 4 * s['v'] and s['ac'] <= (5 if s['who'] == 0 else 0.3 if s['who'] == 1 else 0):
             s['u'], s['st'] = 2, 2; s['fl'] |= GUESS; continue
         v = s['land'] if s['st'] == 1 and s['fl'] & BUILT else s['v']
-        if s['d'] >= (datetime.date(2016, 1, 1) - D0).days and v >= 5000 and s['n'] == 1 and (s['p'] < 0.3 * v or (s['ac'] < 5 and s['u'] != 6 and s['p'] > 10 * v)): s['fl'] |= PRICE
+        if s['d'] >= (datetime.date(2016, 1, 1) - D0).days and v >= 5000 and (s['p'] < 0.3 * v or (s['n'] == 1 and s['ac'] < 5 and s['u'] != 6 and s['p'] > 10 * v)): s['fl'] |= PRICE
     return m, out, lost
 
 
-def group(rows):
-    """One deed can cover several parcels, and counties then repeat the full price on each. Join them into one sale with the total acres."""
-    by = collections.defaultdict(list); out = []
-    for r in rows: by[(r['d'], r['p'])].append(r)
-    for rs in by.values():
-        sets = collections.defaultdict(list)
-        for r in rs: sets[('b', r['bk'], r['pg']) if r['bk'] and r['pg'] else ('o', r['own']) if r['own'] and r['last'] else ('one', id(r))].append(r)
-        for g in sets.values():
-            seen = {}
-            for r in g: seen.setdefault(r['k'], r)
-            g = sorted(seen.values(), key=lambda r: -r['ac'])
-            if len(g) == 1: out.append(g[0]); continue
-            t = dict(g[0]); t.update(ac=sum(r['ac'] for r in g), v=sum(r['v'] for r in g), land=sum(r['land'] for r in g), n=len(g)); t['st'] = 2 if any(r['st'] == 2 for r in g) else g[0]['st']
+# How a county shows one deed that covers several parcels, checked 2026-12-30. Wake, Guilford and Cumberland divide the price among the parcels (Wake against vault comps, the
+# other two against tax stamps: 97% and 88%). The second set repeats the full price on each. The rest are mixed or cannot be told, so those rows say so.
+SPLITS = {'wake', 'guilford', 'cumberland'}
+REPEATS = {'forsyth', 'orange', 'harnett', 'franklin', 'granville', 'new_hanover', 'pender'}
+near = lambda a, b: abs(a - b) <= max(600, 0.01 * b)
+
+
+def group(rows, county):
+    """Join the parcels of one deed into one sale with the whole price and the total acres."""
+    sets = collections.defaultdict(dict); out = []
+    for r in rows:
+        key = ('b', r['d'], r['bk'], r['pg']) if r['bk'] and r['pg'] else ('o', r['d'], r['p'], r['own']) if r['own'] and r['last'] else ('one', id(r))
+        sets[key].setdefault(r['k'], r)
+    for g in sets.values():
+        g = sorted(g.values(), key=lambda r: -r['ac']); tot = max(r['tot'] for r in g); t = dict(g[0])
+        if len(g) > 1:
+            add, one, unsure = sum(r['p'] for r in g), g[0]['p'], False
+            if len({r['p'] for r in g}) > 1: p = tot if tot and add > 1.03 * tot else add
+            elif tot: p = one if abs(one - tot) <= abs(add - tot) else add; unsure = p > 1.03 * tot
+            else: p = add if county in SPLITS else one; unsure = county not in SPLITS | REPEATS
+            t.update(p=p, ac=sum(r['ac'] for r in g), v=sum(r['v'] for r in g), land=sum(r['land'] for r in g), n=len(g)); t['st'] = 2 if any(r['st'] == 2 for r in g) else g[0]['st']
             for r in g: t['fl'] |= r['fl'] & ~QUAL
-            t['fl'] |= MULTI; out.append(t)
+            t['fl'] |= MULTI | (UNSURE if unsure else 0)
+        t['tot'] = tot
+        if tot > 1.03 * t['p'] and not near(t['p'], tot): t['fl'] |= PART          # other parcels on the deed have sold again since, or carry no price
+        out.append(t)
     return out
 
 
@@ -387,12 +398,12 @@ def merge(new, old):
         if o is None: out[key(s)] = s
         else:                                    # the same sale from two of the county's lists
             o['fl'] |= s['fl'] & ~STAMPS
-            for f in ('bk', 'pg', 'st', 'use'): o[f] = o[f] or s[f]
+            for f in ('bk', 'pg', 'st', 'use', 'tot'): o[f] = o.get(f) or s.get(f)
     for s in old: out.setdefault(key(s), s)
     return list(out.values())
 
 
-F = ['pid', 'd', 'p', 'st', 'fl', 'bk', 'pg', 'use']
+F = ['pid', 'd', 'p', 'st', 'fl', 'bk', 'pg', 'use', 'tot']
 def main(src, only):
     os.makedirs(OUT + '/hist', exist_ok=True); prev = {}; index, failed = [], []
     if PREV and os.path.exists(PREV + '/index.json'): prev = {c['dir']: c for c in json.load(open(PREV + '/index.json'))['counties']}
@@ -407,7 +418,7 @@ def main(src, only):
             failed.append(n); print(f'{n}: FAILED ({type(e).__name__}: {str(e)[:160]}); ' + ('using the saved history' if old else 'nothing saved to fall back on'), flush=True); got = None
             if not old: continue
         sales = merge(got or [], old); m, rows, lost = build(src, c, sales)
-        json.dump([[s[f] for f in F] for s in sales], gzip.open(f'{OUT}/hist/{n}.json.gz', 'wt'), separators=(',', ':'))
+        json.dump([[s.get(f) for f in F] for s in sales], gzip.open(f'{OUT}/hist/{n}.json.gz', 'wt'), separators=(',', ':'))
         index.append(write(c, m, rows, len(got) if got else prev.get(n, {}).get('pulled', 0), prev.get(n, {}).get('read') if got is None else TODAY.isoformat(), len(sales), lost)); print(f'   {time.time() - t0:.0f} seconds', flush=True)
     json.dump({'built': TODAY.isoformat(), 'uses': USES, 'counties': index}, open(OUT + '/index.json', 'w'), separators=(',', ':'))
     if failed: print('FAILED:', ', '.join(failed)); sys.exit(1)
@@ -415,15 +426,15 @@ def main(src, only):
 
 def write(c, m, rows, pulled, read, total, lost):
     rows.sort(key=lambda r: -r['d']); cells = sorted({r['k'][0] for r in rows}); ci = {k: i for i, k in enumerate(cells)}; col = lambda f: [f(r) for r in rows]
-    cols = [('lng', '<i4', col(lambda r: round(r['x'] * 1e5))), ('lat', '<i4', col(lambda r: round(r['y'] * 1e5))), ('ac', '<f4', col(lambda r: r['ac'])), ('pr', '<u4', col(lambda r: r['p'])), ('val', '<u4', col(lambda r: min(r['v'], 4e9))),
+    cols = [('lng', '<i4', col(lambda r: round(r['x'] * 1e5))), ('lat', '<i4', col(lambda r: round(r['y'] * 1e5))), ('ac', '<f4', col(lambda r: r['ac'])), ('pr', '<u4', col(lambda r: r['p'])), ('val', '<u4', col(lambda r: min(r['v'], 4e9))), ('tot', '<u4', col(lambda r: min(r['tot'], 4e9) if r['fl'] & PART else 0)),
             ('cell', '<u2', col(lambda r: ci[r['k'][0]])), ('row', '<u2', col(lambda r: r['k'][1])), ('hash', '<u2', col(lambda r: r['h'])), ('day', '<u2', col(lambda r: r['d'])), ('fl', '<u2', col(lambda r: r['fl'])), ('n', '<u2', col(lambda r: min(r['n'], 65535))),
             ('bk', '<u2', col(lambda r: r['bk'])), ('pg', '<u2', col(lambda r: r['pg'])), ('use', 'u1', col(lambda r: r['u'])), ('st', 'u1', col(lambda r: r['st']))]
     hb = json.dumps(dict(n=len(rows), cells=cells, cols=[[k, t.replace('<', '')] for k, t, _ in cols]), separators=(',', ':')).encode(); hb += b' ' * (-(len(hb) + 4) % 4)
     z = gzip.compress(struct.pack('<I', len(hb)) + hb + b''.join(np.asarray(v).astype(t).tobytes() for _, t, v in cols), 9, mtime=0); open(f'{OUT}/{c["dir"]}.bin', 'wb').write(z)
-    yr = collections.Counter((D0 + datetime.timedelta(days=r['d'])).year for r in rows); fl = collections.Counter(i for r in rows for i in range(12) if r['fl'] >> i & 1); peak = max(yr.values())
+    yr = collections.Counter((D0 + datetime.timedelta(days=r['d'])).year for r in rows); fl = collections.Counter(i for r in rows for i in range(14) if r['fl'] >> i & 1); peak = max(yr.values())
     info = dict(dir=c['dir'], county=c['county'], bounds=c['bounds'], n=len(rows), bytes=len(z), read=read, pulled=pulled, since=min(y for y, k in yr.items() if k >= max(5, peak * 0.05)), newest=(D0 + datetime.timedelta(days=max(r['d'] for r in rows))).isoformat(),
                 note=NOTE.get(c['dir'], ''), coded=bool(fl[10]))
-    names = 'multi family gov forced county deed price stamps built guess qual measured'.split()
+    names = 'multi family gov forced county deed price stamps built guess qual measured unsure part'.split()
     print(f"{c['dir']}: pulled {pulled}, history {total}, no parcel match {lost} ({100 * lost / max(1, total):.1f}%), written {len(rows)}, since {info['since']}, newest {info['newest']}, {len(z) / 1e6:.1f} MB; 2016 on {sum(v for y, v in yr.items() if y >= 2016)}; "
           + ', '.join(f'{names[i]} {k}' for i, k in sorted(fl.items())) + '; use ' + str(dict(collections.Counter(USES[r['u']] for r in rows).most_common())) + '; land/bldg/unknown ' + '/'.join(str(sum(r['st'] == s for r in rows)) for s in (1, 2, 0)), flush=True)
     return info

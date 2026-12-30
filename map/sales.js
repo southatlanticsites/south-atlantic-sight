@@ -6,7 +6,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = n => Math.round(n).toLocaleString('en-US'), usd = n => '$' + num(n);
   const T = window.SALES = { COUNTY: '#1D4ED8', VAULT: '#15803D', ASKING: '#D97706' };
-  const B = T.B = { MULTI: 1, FAMILY: 2, GOV: 4, FORCED: 8, COUNTY: 16, DEED: 32, PRICE: 64, STAMPS: 128, BUILT: 256, GUESS: 512, QUAL: 1024, MEASURED: 2048 };   // same bits as build_sales.py
+  const B = T.B = { MULTI: 1, FAMILY: 2, GOV: 4, FORCED: 8, COUNTY: 16, DEED: 32, PRICE: 64, STAMPS: 128, BUILT: 256, GUESS: 512, QUAL: 1024, MEASURED: 2048, UNSURE: 4096, PART: 8192 };   // same bits as build_sales.py
   T.ODD = B.FAMILY | B.GOV | B.FORCED | B.COUNTY | B.DEED | B.PRICE;            // likely not a market sale; several parcels on one deed is flagged but still a real sale
   T.toDay = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / 864e5) + 25567;   // days since 1900
   T.iso = d => new Date((d - 25567) * 864e5).toISOString().slice(0, 10);
@@ -21,6 +21,7 @@
   T.parse = buf => {
     const h = new DataView(buf).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, h))), A = { u1: Uint8Array, u2: Uint16Array, u4: Uint32Array, i4: Int32Array, f4: Float32Array }, C = {}; let o = 4 + h;
     H.cols.forEach(([k, t]) => { C[k] = new A[t](buf, o, H.n); o += H.n * +t[1]; });
+    if (!C.tot) C.tot = new Uint32Array(H.n);
     return { H: H, C: C };
   };
   T.county = dir => co[dir] || (co[dir] = get('data/sales/' + dir + '.bin').then(async r => T.parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())).catch(e => { delete co[dir]; throw e; }));
@@ -39,7 +40,7 @@
     }
     return { rows: rows, odd: odd, blank: blank, home: home };
   };
-  T.flags = (fl, n) => [[B.MULTI, n > 1 ? num(n) + ' parcels sold together' : 'Sold with other parcels'], [B.FAMILY, 'Family or related parties'], [B.GOV, 'Government, church, HOA or lender involved'], [B.FORCED, 'Forced sale or foreclosure'],
+  T.flags = (fl, n) => [[B.MULTI, n > 1 ? num(n) + ' parcels sold together' : 'Sold with other parcels'], [B.UNSURE, 'Not clear if the price covers all of these parcels or each one'], [B.PART, 'The deed covered more property than this'], [B.FAMILY, 'Family or related parties'], [B.GOV, 'Government, church, HOA or lender involved'], [B.FORCED, 'Forced sale or foreclosure'],
     [B.COUNTY, 'County marked it as not a market sale'], [B.DEED, 'Deed type is not a usual sale'], [B.PRICE, 'Price is far from the tax value']].filter(x => fl & x[0]).map(x => x[1]);
   T.notes = fl => [[B.QUAL, 'County reviewed it as a market sale'], [B.STAMPS, 'Price worked out from the deed tax stamps'], [B.BUILT, 'Built on since it sold'], [B.MEASURED, 'Acres measured from the map'], [B.GUESS, 'Likely a home (our guess; the county does not say)']].filter(x => fl & x[0]).map(x => x[1]);
   T.ST = ['Not known', 'Land', 'With a building'];
@@ -64,7 +65,7 @@
   T.card = (c, D, i) => {
     const C = D.C, f = C.fl[i], ac = C.ac[i], bad = T.flags(f, C.n[i]), row = (k, v) => v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : '';
     return '<p><span class="tag" style="background:' + T.COUNTY + '">County record</span></p><p class="lead">' + usd(C.pr[i]) + '</p><p class="sublead">' + T.when(C.day[i], T.MONTHS.has(c.dir)) + '</p><dl>' + row('Acres', T.acres(ac) + (C.n[i] > 1 ? ' across ' + num(C.n[i]) + ' parcels' : '')) +
-      row('Works out to', ac >= 0.05 ? usd(C.pr[i] / ac) + ' an acre' : '') + row('When it sold', T.ST[C.st[i]]) + row('Use today', C.use[i] ? esc(T.uses[C.use[i]]) : '') + row('Deed book, page', C.bk[i] ? C.bk[i] + ', ' + C.pg[i] : '') + row('Notes', T.notes(f).join('<br>')) + '</dl>' +
+      row('Works out to', ac >= 0.05 ? usd(C.pr[i] / ac) + ' an acre' : '') + row('Whole deed', C.tot[i] ? usd(C.tot[i]) + ', from its tax stamps' : '') + row('When it sold', T.ST[C.st[i]]) + row('Use today', C.use[i] ? esc(T.uses[C.use[i]]) : '') + row('Deed book, page', C.bk[i] ? C.bk[i] + ', ' + C.pg[i] : '') + row('Notes', T.notes(f).join('<br>')) + '</dl>' +
       (bad.length ? '<p><b>Check before using:</b> ' + esc(bad.join('; ')) + '.</p>' : '') + '<p class="fineprint">' + esc(c.county) + ' County public records, read ' + T.when(T.toDay(c.read)) + '. ' + esc(c.note) + ' Acres and use are today\'s, not the sale date\'s. Check the deed before relying on the price.</p>';
   };
 
