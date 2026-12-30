@@ -26,9 +26,9 @@ window.SIGHT_BEFORE_APP = async function (S) {
     if (!r.error) files = r.data || [];
   } catch (e) { console.error('territory', e); }
   // usable acres and recorded sales: the files themselves are only sent to brokers and admins, so they are asked for here and not from the page
-  if (window.SIGHT_BROKER_LAYERS && (S.me.is_admin || (S.me.is_broker && !S.me.broker_suspended))) {
+  if (S.me.is_admin || (S.me.is_broker && !S.me.broker_suspended)) {
     window.SIGHT_STAFF = true;                       // js/app.js shows sale prices on parcel cards only when this is set
-    await Promise.all(['map/usable.js?v=1', 'map/sales.js?v=1'].map(u => new Promise(done => { const s = document.createElement('script'); s.src = u; s.onload = s.onerror = done; document.head.appendChild(s); })));
+    await Promise.all((window.SIGHT_BROKER_LAYERS ? ['map/usable.js?v=1'] : []).concat('map/sales.js?v=2').map(u => new Promise(done => { const s = document.createElement('script'); s.src = u; s.onload = s.onerror = done; document.head.appendChild(s); })));
   }
   if (window.SIGHT_BROKER_LAYERS) { try { window.SIGHT_BROKER_LAYERS(S); } catch (e) { console.error('broker layers', e); } }
   if (window.SIGHT_USABLE_LAYER) window.SIGHT_USABLE_LAYER();

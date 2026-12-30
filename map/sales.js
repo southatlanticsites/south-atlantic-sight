@@ -102,8 +102,9 @@
   // called by map/hub.js after the vault layers, so it can sit right under "Sale comps"
   window.SIGHT_SALES_LAYER = function (S) {
     sb = S.sb; if (document.documentElement.classList.contains('phone')) return;      // computers and tablets only
-    const L = window.SIGHT_LAYERS, i = L.findIndex(l => l.id === 'vault-comps'), dot = '<div class="row"><i class="dot" style="background:' + T.COUNTY + '"></i>Recorded sale, 2016 on</div>';
-    L.splice(i + 1, 0, { id: 'county-sales', group: i >= 0 ? L[i].group : 'Brokers only', name: 'Recorded sales (county records, not the vault)', type: 'custom', swatch: 'dot:' + T.COUNTY, minZoom: MINZ,
+    const L = window.SIGHT_LAYERS, i = L.findIndex(l => l.id === 'vault-comps'), G = i >= 0 ? L[i].group : 'Brokers only', dot = '<div class="row"><i class="dot" style="background:' + T.COUNTY + '"></i>Recorded sale, 2016 on</div>';
+    if (!window.SIGHT_GROUPS.includes(G)) window.SIGHT_GROUPS.unshift(G);
+    L.splice(i + 1, 0, { id: 'county-sales', group: G, name: 'Recorded sales (county records, not the vault)', type: 'custom', swatch: 'dot:' + T.COUNTY, minZoom: MINZ,
       legend: '<h4>Recorded sales (county)</h4>' + dot + '<p>Homes and likely non-market sales left out. Zoom 13+. <a href="parcel-finder/#sold">Search and download</a></p>',
       note: 'Prices from 19 counties\' own public records, refreshed weekly. Blue dots are sales since 2016, without homes and without likely non-market sales. Click a parcel to see every recorded sale we have for it, flagged ones included. Hidden from clients.' });
     window.SIGHT_HANDLERS = Object.assign(window.SIGHT_HANDLERS || {}, { 'county-sales': layer() });
