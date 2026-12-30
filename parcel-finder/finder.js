@@ -288,7 +288,7 @@
     return { name: 'Parcels', filter: true, rows: [cols.map(c => c[0])].concat(rows), widths: cols.map(c => c[1]), styles: cols.map(c => c[2] || 0) };
   };
   function about(n) {
-    const q = F.q, any = 'Any', r = [['South Atlantic Sight parcel finder (test version)', ''], ['Made', new Date().toLocaleString('en-US')], ['Parcels in this file', n + (F.hits.length > n ? ' of ' + F.hits.length + ' found' : '')], ['', ''],
+    const q = F.q, any = 'Any', r = [['South Atlantic Sight parcel finder', ''], ['Made', new Date().toLocaleString('en-US')], ['Parcels in this file', n + (F.hits.length > n ? ' of ' + F.hits.length + ' found' : '')], ['', ''],
       ['Counties', F.list.map(c => c.county).join(', ') + (q.box ? ' (only the area on screen)' : '')], ['Acres', q.acMin + ' to ' + (q.acMax === Infinity ? 'any' : q.acMax)], ['Building', q.bld < 0 ? any : q.bld ? 'None, or 25% or less of total value' : 'No building value'], ['County land use', q.uses ? Array.from(q.uses).map(u => F.idx.uses[u]).join(', ') : any],
       ['Total tax value', q.valMax === Infinity ? any : 'Up to ' + money(q.valMax)], ['Vehicles a day', q.v1 ? num(q.v1) + ' or more' : any], ['Second road', q.v2 ? num(q.v2) + ' or more' : any], ['Likely freeways', q.fwy ? 'Included' : 'Left out (' + num(F.fwy) + ' parcels)'], ['Owner lives', { '': any, away: 'Not at the property', out: 'Outside North Carolina' }[q.where]],
       ['Owner is', ['Anyone', 'A person or other', 'A company'][q.ownType + 1]], ['Owned at least', q.years ? q.years + ' years' : any], ['Government, HOA, church, utility', q.skipPublic ? 'Left out' : 'Included'], ['', ''],
@@ -312,17 +312,24 @@
 
   // ---------------------------------------------------------------- start: South Atlantic Sites sign-ins only
   if (!window.document || !window.SIGHT_LAYERS) return;
-  F.first = location.hash === '#sold' ? 'sold' : '';      // parcel-finder/#sold opens on the Sold tab
+  // On the main map (map/hub.js sets SIGHT_FINDER_TABS) these are two more tabs: nothing opens or downloads until one is clicked.
+  const inMap = !!window.SIGHT_FINDER_TABS;
+  F.first = !inMap && location.hash === '#sold' ? 'sold' : '';      // parcel-finder/#sold opens on the Sold tab
   const hub = window.SIGHT_BEFORE_APP;
-  window.SIGHT_BEFORE_APP = async function (S) {
+  if (!inMap) window.SIGHT_BEFORE_APP = async function (S) {
     if (!S.me.is_admin && !(S.me.is_broker && !S.me.broker_suspended)) { location.replace(new URL('/', location.origin).href); await new Promise(() => {}); }
     if (hub) await hub(S);
   };
   document.addEventListener('sight:ready', async () => {
     // no parcel finder on phones (Mike, 2026-12-30): js/mobile.js marks them with html.phone
     if (document.documentElement.classList.contains('phone')) { ['#tabs [data-tab=find]', '#tab-find', '#tabs [data-tab=sold]', '#tab-sold'].forEach(q => $(q).remove()); window.SIGHT.showTab('pings'); return; }
-    window.SIGHT.showTab(F.first || 'find');
+    let begun = false;
+    const begin = async () => {
+    if (begun) return; begun = true;
     try { F.idx = await fetch('data/finder/index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); form(); }
-    catch (e) { console.error('finder', e); $('#tab-find').innerHTML = '<p class="empty">The parcel finder did not load. Reload the page to try again.</p>'; }
+    catch (e) { begun = false; console.error('finder', e); $('#tab-find').innerHTML = '<p class="empty">The parcel finder did not load. Open this tab again in a moment.</p>'; }
+    };
+    if (inMap) { const t = $('#tabs [data-tab=find]'); if (t) t.addEventListener('click', begin); return; }
+    window.SIGHT.showTab(F.first || 'find'); begin();
   });
 })();

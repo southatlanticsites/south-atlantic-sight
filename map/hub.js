@@ -34,6 +34,20 @@ window.SIGHT_BEFORE_APP = async function (S) {
   if (window.SIGHT_USABLE_LAYER) window.SIGHT_USABLE_LAYER();
   if (window.SIGHT_VAULT) { try { await window.SIGHT_VAULT(S); } catch (e) { console.error('vault', e); } }
   if (window.SIGHT_SALES_LAYER) window.SIGHT_SALES_LAYER(S);
+  // Find and Sold tabs on the main map, for brokers and admins, not on phones (Mike, 2026-12-30). Same code as the parcel-finder page.
+  if (window.SIGHT_STAFF && window.SIGHT_BROKER_LAYERS && !document.documentElement.classList.contains('phone')) {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'parcel-finder/finder.css?v=2'; document.head.appendChild(css);
+    const load = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error(u)); document.head.appendChild(s); });
+    window.SIGHT_FINDER_TABS = true;
+    try {
+      await load('parcel-finder/finder.js?v=4'); await load('parcel-finder/sold.js?v=3');
+      [['find', 'Find'], ['sold', 'Sold']].forEach(t => {
+        document.getElementById('tab-admin-btn').insertAdjacentHTML('beforebegin', '<button role="tab" data-tab="' + t[0] + '" aria-selected="false">' + t[1] + '</button>');
+        document.getElementById('tab-here').insertAdjacentHTML('afterend', '<section id="tab-' + t[0] + '" role="tabpanel" hidden><p class="loading">Loading…</p></section>');
+      });
+      document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href="parcel-finder/#sold"]'); if (a) { e.preventDefault(); document.querySelector('#tabs [data-tab=sold]').click(); } });
+    } catch (e) { console.error('finder tabs', e); }
+  }
   if (!files.length) return;
 
   window.SIGHT_LAYERS.unshift({
