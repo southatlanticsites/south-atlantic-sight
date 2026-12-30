@@ -947,6 +947,7 @@
         const geom = tol <= 1 ? { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint' } : { geometry: envelope(latLng, tol), geometryType: 'esriGeometryEnvelope' };
         const base = { inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: !!idf.geometry, outSR: 4326, geometryPrecision: 6, resultRecordCount: 5 };
         if (idf.src && idf.src.w) base.where = idf.src.w;
+        if (idf.noLimit) delete base.resultRecordCount;     // NCDOT's wetlands service never answers a point query that has a record limit
         // Zoning polygons often leave out the street, so widen the search a little when the exact point misses.
         return arc(url + '/query', Object.assign({}, geom, base)).then(d => (d.features && d.features.length) || !idf.src ? d :
           arc(url + '/query', Object.assign({ geometry: envelope(latLng, 5), geometryType: 'esriGeometryEnvelope' }, base))).then(d => {
