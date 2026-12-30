@@ -455,7 +455,7 @@
       const poly = def.kind === 'polygon';
       data.setStyle(f => {
         const c = Object.assign({}, def.style, def.by.styles[f.getProperty(def.by.field)]);
-        return poly ? { fillColor: c.fill, fillOpacity: 0.28, strokeColor: c.stroke, strokeWeight: 1.5, clickable: !def.spot } : { strokeColor: c.stroke, strokeWeight: c.weight || 2, strokeOpacity: 0.9, clickable: !def.spot };
+        return poly ? { fillColor: c.fill, fillOpacity: 0.28, strokeColor: c.stroke, strokeWeight: 1.5, zIndex: 1, clickable: !def.spot } : { strokeColor: c.stroke, strokeWeight: c.weight || 2, strokeOpacity: 0.9, zIndex: 5, clickable: !def.spot };
       });
     }
     data.addListener('click', e => {
