@@ -119,12 +119,12 @@ def earlier(name):
     """Forsyth and New Hanover publish no land use, Forsyth no land/building split, Forsyth and Guilford no city. Those carry forward from the copy being replaced
     (first filled from NC OneMap, Dec 2026) by parcel ID; the value split only while the total is unchanged."""
     d = os.path.join(OUT, name.lower().replace(' ', '_'))
-    if name not in ('Forsyth', 'New Hanover', 'Guilford', 'Pender', 'Brunswick') or not os.path.exists(os.path.join(d, 'meta.json')):
+    if (name in county_sources.NAMES and name not in ('Forsyth', 'New Hanover', 'Guilford', 'Pender', 'Brunswick')) or not os.path.exists(os.path.join(d, 'meta.json')):
         return {}
     uses, out = json.load(open(os.path.join(d, 'meta.json')))['uses'], {}
     for fn in os.listdir(os.path.join(d, 'a')):
         for r in json.load(open(os.path.join(d, 'a', fn))):
-            out.setdefault(same_id(r[0]), (r[3], uses[r[10]], r[6], r[7], r[8]))
+            out.setdefault(same_id(r[0]), (r[3], uses[r[10]], r[6], r[7], r[8], r[1], r[9], r[11]))
     return out
 
 
@@ -154,7 +154,14 @@ def build(name, feats):
             continue
         p = f['properties']
         b = before.get(same_id(p.get('parno')))
-        if b:
+        if b and name not in county_sources.NAMES:
+            # A county's newest file to the state can drop columns (Orange, Dec 2026: no sale dates or years built). Keep what we had while it still applies.
+            if b[6] and not p.get('saledate') and clean(p.get('saledatetx')) in (None, '0') and clean(p.get('ownname')) == b[5]:
+                p['saledate'], p['saledatetx'] = None, b[6]
+            iv = p.get('improvval')
+            if b[7] and not p.get('structyear') and iv and round(iv) == b[4]:
+                p['structyear'] = b[7]
+        elif b:
             p['scity'], p['parusedesc'] = p.get('scity') or b[0], p.get('parusedesc') or b[1]
             if name == 'Brunswick' and p.get('parval') is None:      # its service has no tax values
                 p['parval'], p['landval'], p['improvval'] = b[2], b[3], b[4]
