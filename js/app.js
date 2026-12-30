@@ -1591,6 +1591,8 @@
     if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
     if (on.has('water')) parts.push('<h4>Water lines</h4><div class="row"><i style="background:#2563EB;height:3px"></i>Public water main</div><div class="row"><i class="dot" style="background:#2563EB"></i>Fire hydrant (where mains are not published)</div><p>Thicker lines are larger mains. Zoom 14+ for mains, 15+ for hydrants.</p>');
+    const own = LAYERS.filter(l => l.legend && on.has(l.id)).map(l => l.legend);  // layers an add-on brings with their own legend
+    if (own.length) parts.unshift(own.join('<div style="height:8px"></div>'));
     box.hidden = !parts.length;
     box.innerHTML = parts.slice(0, 2).join('<div style="height:8px"></div>');
   }
