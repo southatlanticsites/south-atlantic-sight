@@ -1,7 +1,7 @@
 # Nightly vault copy
 
-`Code.gs` + `appsscript.json` run as an Apps Script project in Mike's Google account, about 2 am Eastern. It reads two
-vault folders (sale comps, distress signals) and replaces one row in the map database through `vault_sync()`
+`Code.gs` + `appsscript.json` run as an Apps Script project in Mike's Google account, about 2 am Eastern. It reads these
+vault folders: Sales Comps, Distress Signals, Development Plans, Zoning Cases and Submarkets (its "TBJ Intel" news). It replaces one row in the map database through `vault_sync()`
 (`vault-sync.sql`). It cannot write to the vault or to anything else in the database. No secrets are in this folder:
 the script makes its own password and the database only holds its fingerprint.
 

@@ -1132,63 +1132,6 @@
     refresh() {}
   };
 
-  // ------------------------------------------------------------------ news
-  const NEWS_COLORS = { Retail: '#D9480F', Industrial: '#475569', Office: '#1D4ED8', Housing: '#2F855A', 'Mixed-use': '#7A4EA3', Land: '#A16207' };
-  const news = { items: null, cats: new Set(), tags: new Set(), days: 60, place: null, markers: [], visible: false, updated: '' };
-  function newsFiltered(ignorePlace) {
-    const cut = new Date(Date.now() - news.days * 864e5).toISOString().slice(0, 10);
-    return (news.items || []).filter(i => i.d >= cut && (!news.cats.size || news.cats.has(i.cat)) &&
-      (!news.tags.size || i.tags.some(t => news.tags.has(t))) && (ignorePlace || !news.place || i.place === news.place));
-  }
-  function newsMarkers() {
-    news.markers.forEach(m => m.setMap(null)); news.markers = [];
-    if (!news.visible) return;
-    const groups = {};
-    newsFiltered(true).filter(i => i.lat != null).forEach(i => { const k = i.lat.toFixed(3) + ',' + i.lng.toFixed(3); (groups[k] = groups[k] || []).push(i); });
-    Object.keys(groups).forEach(k => {
-      const g = groups[k], top = {};
-      g.forEach(i => { top[i.cat] = (top[i.cat] || 0) + 1; });
-      const cat = Object.keys(top).sort((a, b) => top[b] - top[a])[0];
-      const m = new HtmlMarker({ lat: g[0].lat, lng: g[0].lng }, 'mk-news', String(g.length), () => { news.place = g[0].place; renderNews(); showTab('news'); },
-        g[0].place + ': ' + g.length + (g.length === 1 ? ' headline' : ' headlines'));
-      m.color = NEWS_COLORS[cat];
-      news.markers.push(m);
-    });
-  }
-  function renderNews() {
-    const pane = $('#tab-news');
-    if (!news.items) { pane.innerHTML = '<p class="empty">Loading headlines…</p>'; return; }
-    const tagCounts = {};
-    news.items.forEach(i => i.tags.forEach(t => { tagCounts[t] = (tagCounts[t] || 0) + 1; }));
-    const tags = Object.keys(tagCounts).sort((a, b) => tagCounts[b] - tagCounts[a]);
-    const list = newsFiltered();
-    const chip = (v, set, cls) => '<button type="button" data-set="' + cls + '" data-v="' + esc(v) + '" aria-pressed="' + set.has(v) + '">' + esc(v) + '</button>';
-    pane.innerHTML = (on.has('news') ? '' : '<p class="filterline">Headlines are listed here. Turn on Property news in Layers to see them on the map.</p>') +
-      '<p class="filterline">Property type</p><div class="chips">' + Object.keys(NEWS_COLORS).map(c => chip(c, news.cats, 'cats')).join('') + '</div>' +
-      '<p class="filterline">Use</p><div class="chips tags">' + tags.map(t => chip(t, news.tags, 'tags')).join('') + '</div>' +
-      '<p class="filterline"><label>Published in the last <select id="news-days">' + [14, 30, 60, 120].map(d => '<option' + (d === news.days ? ' selected' : '') + '>' + d + '</option>').join('') + '</select> days</label></p>' +
-      '<p class="filterline">' + list.length + (list.length === 1 ? ' headline' : ' headlines') + (news.place ? ' in ' + esc(news.place) + ' <button class="more" type="button" id="news-all">Show all places</button>' : '') +
-      (news.updated ? '. Updated ' + esc(news.updated.slice(0, 10)) : '') + '</p>' +
-      (list.length ? list.slice(0, 150).map(i => '<div class="item"><a class="t" href="' + esc(i.u) + '" target="_blank" rel="noopener">' + esc(i.t) + '</a>' +
-        '<div class="m"><span class="tag" style="background:' + NEWS_COLORS[i.cat] + '">' + esc(i.cat) + '</span>' + esc(i.s) + ', ' + esc(i.d) +
-        (i.lat != null ? ' &nbsp;<button type="button" data-lat="' + i.lat + '" data-lng="' + i.lng + '">' + esc(i.place) + (i.approx ? ' (town center)' : '') + '</button>' : '') + '</div></div>').join('')
-        : '<p class="empty">No headlines match these filters. Clear a filter or widen the date range.</p>');
-    pane.querySelectorAll('.chips button').forEach(b => b.addEventListener('click', () => {
-      const set = news[b.dataset.set]; set.has(b.dataset.v) ? set.delete(b.dataset.v) : set.add(b.dataset.v); renderNews(); newsMarkers();
-    }));
-    pane.querySelector('#news-days').addEventListener('change', e => { news.days = +e.target.value; renderNews(); newsMarkers(); });
-    const all = pane.querySelector('#news-all');
-    if (all) all.addEventListener('click', () => { news.place = null; renderNews(); });
-    pane.querySelectorAll('.item .m button').forEach(b => b.addEventListener('click', () => { map.moveCamera({ center: { lat: +b.dataset.lat, lng: +b.dataset.lng }, zoom: Math.max(map.getZoom(), 11) }); }));
-  }
-  function loadNews() {
-    if (news.loading) return news.loading;
-    news.loading = fetch('data/news.json').then(r => r.json()).then(d => { news.items = d.items; news.updated = d.updated; renderNews(); newsMarkers(); })
-      .catch(() => { $('#tab-news').innerHTML = '<p class="empty">Headlines could not be loaded. Reload the page to try again.</p>'; });
-    return news.loading;
-  }
-  H.news = { show() { news.visible = true; loadNews().then(() => { renderNews(); newsMarkers(); }); }, hide() { news.visible = false; newsMarkers(); if (news.items) renderNews(); }, refresh() {} };
-
   // ------------------------------------------------------------------ planned schools / fire stations
   const planned = { items: null, markers: [] };
   H.planned = {
@@ -1630,7 +1573,6 @@
         '<p>' + (cfg.src || 'Census block groups, 2025 estimates.') + '</p>');
     }
     if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + '<div style="display:flex;width:242px;max-width:100%">' + VOLUME.map((c, i) => '<div title="' + num(i * VOLUME_STEP) + (i < VOLUME.length - 1 ? ' to ' + num((i + 1) * VOLUME_STEP - 1) : ' or more') + '" style="flex:1;min-width:0;font-size:10px;white-space:nowrap"><div style="height:12px;background:' + c + '"></div>' + (i % 2 ? '' : i * VOLUME_STEP / 1000 + (i ? 'k' : '') + (i === VOLUME.length - 1 ? '+' : '')) + '</div>').join('') + '</div><p>Each color is a 5,000 step. NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
-    if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
     if (on.has('water')) parts.push('<h4>Water lines</h4><div class="row"><i style="background:#2563EB;height:3px"></i>Public water main</div><div class="row"><i class="dot" style="background:#2563EB"></i>Fire hydrant (where mains are not published)</div><p>Thicker lines are larger mains. Zoom 14+ for mains, 15+ for hydrants.</p>');
     const own = LAYERS.filter(l => l.legend && on.has(l.id)).map(l => l.legend);  // layers an add-on brings with their own legend
@@ -1989,7 +1931,6 @@
     });
     Object.assign(H, window.SIGHT_HANDLERS || {});  // layers an add-on page brings (e.g. a team's private territory)
     buildLayerPanel();
-    renderNews(); loadNews();
 
     fetch('data/planned_facilities.json').then(r => r.json()).then(d => { planned.items = d; if (!d.length) rowEls.planned.hidden = true; else if (on.has('planned')) H.planned.show(); })
       .catch(() => { rowEls.planned.hidden = true; });

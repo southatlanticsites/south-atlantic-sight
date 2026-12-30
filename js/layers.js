@@ -3,14 +3,13 @@
 //   arcgis   - a public ArcGIS MapServer drawn by its own server (one image per view) with click lookup
 //   image    - an ArcGIS ImageServer (aerial photos)
 //   features - a hosted feature layer drawn in the browser
-//   custom   - built in app.js (news, brands, demographics, school zones)
+//   custom   - built in app.js (brands, demographics, school zones)
 //   grid     - local line data cut into grid cells under data/ (scripts/build_johnston.py), drawn as canvas tiles
 (function () {
   const NC1 = 'https://services.nconemap.gov/secure/rest/services/';
   const NCEL = NC1 + 'Elevation/';
   const DOT = 'https://gis11.services.ncdot.gov/arcgis/rest/services/';
   const WAKE = 'https://maps.wakegov.com/arcgis/rest/services/';
-  const DURHAM = 'https://webgis2.durhamnc.gov/server/rest/services/PublicServices/';
   const GSO = 'https://gis.greensboro-nc.gov/arcgis/rest/services/';
   const MECK = 'https://meckgis.mecklenburgcountync.gov/server/rest/services/';
 
@@ -29,8 +28,6 @@
       note: 'Census block groups, aged to 2025 with county growth factors. Can also be shaded by daytime workers (2024 Census LEHD jobs, by where people work). Click anywhere for 1, 3 and 5 mile totals.' },
     { id: 'brands', group: 'Market', name: 'Retail brand locations', type: 'custom', swatch: '#B4532A',
       note: 'Coffee, QSR, grocery, big box, convenience and childcare brands. Mainly from each brand\'s store locator (All The Places, newest complete weekly run), with OpenStreetMap (© OpenStreetMap contributors) filling stores the locators miss and brands with no locator feed, such as Harris Teeter and 7 Brew. Refreshed every Monday; click a dot for its source.' },
-    { id: 'news', group: 'Market', name: 'Property news', type: 'custom', swatch: '#7A4EA3',
-      note: 'Recent NC commercial real estate headlines. Filter by category in the News tab.' },
 
     // ---------- Transportation
     { id: 'aadt-roads', group: 'Transportation', name: 'Traffic volume by road (2025)', type: 'grid', render: 'volume', grid: 'data/traffic/detail', overview: 'data/traffic/overview', split: 11, byName: true, reach: 0.005, swatch: 'line:#9D174D',
@@ -57,14 +54,6 @@
       identify: [{ layer: 1, title: 'Planning jurisdiction', tol: 1 }] },
     { id: 'zoning', group: 'Planning and zoning', name: 'Zoning', type: 'custom', swatch: '#D9A441', minZoom: 11,
       note: 'Zoning from city and county map services.' },
-    { id: 'pipeline-wake', group: 'Planning and zoning', name: 'Development cases: Wake County', type: 'arcgis', swatch: '#BE185D', minZoom: 10,
-      url: WAKE + 'Planning/Wake_County_Development/MapServer', layers: [0], opacity: 0.7,
-      note: 'Subdivision and development applications filed with Wake County (unincorporated areas).',
-      identify: [{ layer: 0, title: 'Development case (Wake County)', tol: 2, pick: [['CASENUMBER', 'Case'], ['WORK_CLASS', 'Type'], ['APPLICATIONDATE', 'Filed'], ['DESCRIPTION', 'Description'], ['PLAN_STATUS', 'Status'], ['SUBDIVISION_NAME', 'Subdivision'], ['PROPOSED_NO_LOTS', 'Proposed lots'], ['NUMBER_OF_ACRES', 'Acres']] }] },
-    { id: 'pipeline-durham', group: 'Planning and zoning', name: 'Development cases: Durham', type: 'arcgis', swatch: '#BE185D', minZoom: 10,
-      url: DURHAM + 'Planning/MapServer', layers: [19], opacity: 0.7,
-      note: 'Rezonings, site plans and other cases filed with Durham City-County Planning.',
-      identify: [{ layer: 19, title: 'Development case (Durham)', tol: 2, pick: [['A_NUMBER', 'Case'], ['A_TYPE', 'Type'], ['A_PROJECT_NAME', 'Project'], ['A_DESCRIPTION', 'Description'], ['A_STATUS', 'Status'], ['A_DATE', 'Filed'], ['A_CASE_PLANNER', 'Planner']] }] },
     { id: 'oz', group: 'Planning and zoning', name: 'Opportunity Zones', type: 'features', swatch: '#15803D', minZoom: 8,
       url: 'https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services/Opportunity_Zones/FeatureServer/13',
       where: "STUSAB='NC'", kind: 'polygon', style: { fill: '#15803D', stroke: '#166534' },

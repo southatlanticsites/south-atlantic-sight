@@ -2,7 +2,8 @@
  * South Atlantic Sight: nightly copy of the SAS Vault to the map.
  * Runs in Mike's Google account (script.google.com). Reads the vault, never writes to it.
  *
- * Copies two folders: "05 - Market Intel/Sales Comps" and "05 - Market Intel/Distress Signals".
+ * Copies, all from "05 - Market Intel": Sales Comps, Distress Signals, Development Plans + Zoning Cases (development
+ * cases), and the "TBJ Intel" section of each Submarkets note (property news).
  * A note keeps its place on the map until its address changes. New or moved notes are matched to a parcel, and only
  * clean matches become pins; the rest are listed in `waiting` with the reason.
  *
@@ -11,7 +12,7 @@
 var DB = 'https://xrkxznkkwybcosjpqrjv.supabase.co', DB_KEY = 'sb_publishable_gD1kc_amhzvYtL2CwRBi_Q_xS4LtdXA'; // public by design
 var PARCELS = 'https://southatlanticsites.github.io/south-atlantic-sight-parcels/';
 var STATE = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1/query';
-var FOLDERS = { comps: ['05 - Market Intel', 'Sales Comps'], distress: ['05 - Market Intel', 'Distress Signals'] };
+var FOLDERS = [['comps', 'Sales Comps'], ['distress', 'Distress Signals'], ['cases', 'Development Plans'], ['cases', 'Zoning Cases']], NEWS = 'Submarkets';
 var MINUTES = 4.5;   // Google stops a run at 6 minutes; anything left waits for the next night
 
 // ------------------------------------------------------------------ set-up
@@ -44,7 +45,10 @@ function run(dry) {
   if (!lock.tryLock(1000)) return;
   var stop = Date.now() + MINUTES * 60000;
   var cur = db({});
+  var news = readNews(cur.news || []);
   var out = build(listNotes(), cur, function () { return Date.now() < stop; });
+  out.body.news = news;
+  console.log('News: ' + news.map(function (t) { return t.town + (t.at ? '' : ' (no place)') + ' ' + t.items.length; }).join(', '));
   console.log(JSON.stringify(out.counts));
   console.log(JSON.stringify(changes(cur.rows || [], out.body.rows)));
   if (dry) return;
@@ -69,13 +73,58 @@ function db(args) {
   return JSON.parse(r.getContentText());
 }
 function listNotes() {
-  var root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('ROOT')), notes = [];
-  Object.keys(FOLDERS).forEach(function (layer) {
-    var f = root;
-    FOLDERS[layer].forEach(function (name) { var it = f.getFoldersByName(name); if (!it.hasNext()) throw new Error('Vault folder missing: ' + name); f = it.next(); });
-    walk(f, layer, notes);
-  });
+  var notes = [];
+  FOLDERS.forEach(function (f) { walk(folder(f[1]), f[0], notes); });
   return notes;
+}
+function folder(name) {
+  var f = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('ROOT'));
+  ['05 - Market Intel', name].forEach(function (n) { var it = f.getFoldersByName(n); if (!it.hasNext()) throw new Error('Vault folder missing: ' + n); f = it.next(); });
+  return f;
+}
+
+// ------------------------------------------------------------------ property news: one note per town, newest first
+function readNews(old) {
+  var was = {}, notes = [], out = [];
+  old.forEach(function (t) { was[t.note] = t; });
+  walk(folder(NEWS), 'news', notes);
+  notes.forEach(function (n) {
+    var w = was[n.id];
+    var town = n.title.replace(/\.md$/i, ''), q = AREA[town] || town;
+    if (w && w.mod === n.mod && w.q === q) { out.push(w); return; }
+    var text = n.text(), items = newsItems(text);
+    if (items.length) out.push({ note: n.id, mod: n.mod, town: town, q: q, at: (w && w.q === q && w.at) || townAt(town, text), items: items });
+  });
+  return out;
+}
+function newsItems(text) {
+  var on = false, items = [], cur = null;
+  text.replace(/\r/g, '').split('\n').forEach(function (l) {
+    if (/^##? /.test(l)) { on = /^## TBJ Intel/i.test(l); cur = null; return; }
+    if (!on) return;
+    var h = /^### (.*)$/.exec(l);
+    if (h) {
+      var m = /^(\d{4}-\d\d-\d\d)\s*[\u2014\u2013-]+\s*(.+)$/.exec(plain(h[1])); cur = null;
+      if (m) items.push(cur = { d: m[1], t: m[2].slice(0, 200), x: '' });
+      return;
+    }
+    if (!cur) return;
+    var u = /\]\((https?:\/\/[^)\s]+)\)/.exec(l), c = /^\*\*([^*:]{3,30})\*\*\s*(?:\u00b7|$)/.exec(l);
+    if (c && !cur.c) { cur.c = c[1]; if (u) cur.u = u[1]; return; }
+    if (u && !cur.u) cur.u = u[1];
+    cur.x += ' ' + plain(l);
+  });
+  items.forEach(function (i) { i.x = i.x.replace(/\s+/g, ' ').trim(); if (i.x.length > 700) i.x = i.x.slice(0, 698).replace(/\s\S*$/, '') + '\u2026'; });
+  return items;
+}
+function plain(s) { return s.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '').replace(/^\s*[-#>]+\s*/, '').trim(); }
+// parts of Raleigh and other areas Google has no single point for: a well-known spot in each
+var AREA = { 'North Hills - Midtown Raleigh': 'North Hills, Raleigh', 'Smithfield - Selma': 'Selma', 'Northeast Raleigh': 'Triangle Town Blvd, Raleigh', 'Rocky Mount - I-95': 'Rocky Mount', 'West Raleigh': 'Crabtree Valley Mall, Raleigh', 'RTP': 'Research Triangle Park' };
+function townAt(town, text) {
+  if (/unspecified/i.test(town)) return null;
+  var q = AREA[town] || town, co = /^county:\s*"?([A-Za-z ]+)"?\s*$/m.exec(text);
+  var g = geocode(q + ', NC') || (co && geocode(co[1].trim() + ' County, NC'));
+  return g ? [Math.round(g.lat * 1e5) / 1e5, Math.round(g.lng * 1e5) / 1e5] : null;
 }
 function walk(folder, layer, notes) {
   var it = folder.getFiles();
@@ -108,10 +157,11 @@ function build(notes, cur, hasTime) {
     }
     var x = parseNote(n.text(), n.layer);
     var hold = function (why, extra) {
-      var o = { note: n.id, name: x.name || n.title.replace(/\.md$/, ''), city: x.city, layer: n.layer, mod: n.mod, sig: x.sig, why: why };
+      var o = { note: n.id, name: (n.layer === 'cases' ? '' : x.name) || n.title.replace(/\.md$/, ''), city: x.city, layer: n.layer, mod: n.mod, sig: x.sig, why: why };
       Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
       waiting.push(o); c[o.skip ? 'notSales' : 'waiting']++;
     };
+    if (x.layer === 'cases' && !x.title) x.title = n.title.replace(/\.md$/i, '').replace(/^[A-Z0-9][A-Z0-9-]* - /, '');
     if (x.skip) return hold(x.skip, { skip: true });
     // same address: keep the place, refresh the details
     if (was && (was.sig ? was.sig === x.sig : was.name === x.name)) { rows.push(rowFor(n, x, was, null)); c.updated++; return; }
@@ -129,8 +179,9 @@ function build(notes, cur, hasTime) {
 function rowFor(n, x, was, m) {
   var o = { note: n.id, layer: n.layer, kind: x.kind, name: x.name, city: x.city, mod: n.mod, sig: x.sig,
     pins: was ? was.pins : m.pins, rings: was ? was.rings : m.rings };
-  ['resolved', 'date', 'price', 'trans', 'type', 'ac', 'sf', 'buyer', 'seller', 'lease', 'warn', 'owner', 'due', 'years', 'asOf'].forEach(function (k) { if (x[k]) o[k] = x[k]; });
+  ['resolved', 'date', 'price', 'trans', 'type', 'ac', 'sf', 'buyer', 'seller', 'lease', 'warn', 'owner', 'due', 'years', 'asOf', 'no', 'title', 'stage', 'status', 'use', 'zoning', 'to', 'units', 'applicant', 'filed', 'hearing', 'decided', 'src'].forEach(function (k) { if (x[k]) o[k] = x[k]; });
   var src = was || m;
+  if (src.by) o.by = src.by;
   if (src.condo) o.condo = true;
   if (was) { if (was.countySale) o.countySale = was.countySale; if (was.check) o.check = was.check; }
   else { if (m.sale) o.countySale = m.sale; if (m.party) o.check = m.party; }
@@ -162,6 +213,7 @@ function parseNote(text, layer) {
   if (/^(true|yes)$/i.test(d.confidential || '')) x.skip = 'Marked confidential';
   // parcel IDs written in the text, as the TBJ comps do: 1744.01-28-7020
   x.pins = [];
+  if (layer === 'cases') return caseFields(x, d, num);
   if (/^\d{7}$/.test(x.pin) && /chatham/i.test(x.county)) x.pins.push(x.pin);
   ((d.parcel_id || '') + ' ' + (layer === 'comps' ? body : '')).replace(/\b(\d{4})(?:\.\d\d)?-(\d\d)-(\d{4})\b(?!\.\d)/g, function (z, a, b, c) { if (x.pins.indexOf(a + b + c) < 0) x.pins.push(a + b + c); });
   (x.name.match(/\b\d{6}-\d\d-\d{4}\b/g) || []).forEach(function (p) { x.pins = [p]; });
@@ -182,13 +234,55 @@ function parseNote(text, layer) {
   x.sig = [x.name, x.city, x.pin].join('|').toUpperCase();
   return x;
 }
+function caseFields(x, d, num) {
+  var where = String(d.major_street || d.location || '').split(';')[0].trim(), j = d.jurisdiction || '';
+  x.no = d.plan_number || d.case || '';
+  if (/\bPINs?\b/.test(d.location || d.major_street || '')) x.pins = (d.location || d.major_street).match(/\b\d{10}\b/g) || [];
+  x.name = where; x.place = where;
+  x.title = d.plan_name || '';
+  if (/county/i.test(j)) x.county = x.county || j.replace(/\s*\(.*$/, '').replace(/ county/i, ''); else x.city = j.replace(/^(City|Town) of /i, '');
+  x.county = x.county.split('/')[0];
+  x.stage = d.stage || ''; x.status = d.status || d.decision || '';
+  x.kind = /denied|withdrawn|expired/.test(x.stage) || /denied|withdrawn|void|expired/i.test(x.status) ? 'denied' : x.stage === 'under-construction' ? 'building' : /approved|permitted|complete/.test(x.stage) ? 'approved' : 'review';
+  x.type = d.plan_type || (d.type === 'zoning-case' || d.requested_zoning ? 'Zoning case' : ''); x.use = d.use_class; x.ac = num(d.acreage) || num(d.acres); x.zoning = d.zoning || d.prev_zoning; x.to = d.requested_zoning;
+  x.units = num(d.proposed_units); x.sf = num(d.proposed_sf); x.applicant = (d.applicant || d.developer || '').slice(0, 90); x.filed = d.submitted; x.hearing = d.hearing_date; x.decided = d.decided_date;
+  x.asOf = d.as_of; x.src = /^https?:\/\//.test(d.source_url || '') ? d.source_url : '';
+  x.sig = [x.no, x.name, x.city, x.county].join('|').toUpperCase();
+  return x;
+}
+// The city or county's own record of the case, when the note links to one record in a map service. The answer has to
+// name this case or its street number, because some links use a row number that the city can reassign.
+function caseRecord(x) {
+  var m = /^(https:\/\/[^?]+\/(?:FeatureServer|MapServer)\/\d+)\/query\?(?:.*&)?where=([^&]+)/i.exec(x.src || '');
+  if (!m || /^1(%3D|=)1$/i.test(m[2])) return null;
+  var w = m[2]; try { w = decodeURIComponent(w); } catch (e) { /* use it as written */ }
+  var r = UrlFetchApp.fetch(m[1] + '/query?where=' + encodeURIComponent(w) + '&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=6&f=json', { muteHttpExceptions: true });
+  var d = null; try { d = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null; } catch (e) { d = null; }
+  if (!d || d.error) throw new Error('case record');
+  var sq = function (s) { return String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }, no = sq(x.no), num = (addresses(x.name)[0] || [])[0];
+  var fs = (d.features || []).filter(function (f) {
+    if (!f.geometry) return false;
+    var vals = Object.keys(f.attributes).map(function (k) { return f.attributes[k]; });
+    return vals.some(function (v) { return no.length > 5 && sq(v).indexOf(no) >= 0; }) || (num && vals.some(function (v) { return new RegExp('\\b' + num + '\\b').test(String(v)) && fits([num, addresses(x.name)[0][1]], String(v).split(',')[0]); }));
+  });
+  if (!fs.length || fs.length > 6) return null;
+  var rings = [], pins = [];
+  fs.forEach(function (f) {
+    var g = f.geometry;
+    if (g.rings) { var rs = g.rings.map(function (p) { return p.map(function (q) { return [q[1], q[0]]; }); }); rings = rings.concat(rs); if (!pins.length) pins.push(within(biggest(rs))); }
+    else if (g.x && !pins.length) { pins.push([Math.round(g.y * 1e6) / 1e6, Math.round(g.x * 1e6) / 1e6]); var h = hostedAt(g.y, g.x); if (h) rings.push(h.ring); }
+  });
+  if (!pins.length || pins[0][0] < 33.7 || pins[0][0] > 36.7 || pins[0][1] < -84.5 || pins[0][1] > -75.3) return null;
+  return { pins: pins, rings: rings.map(enc), by: 'record' };
+}
 
 // ------------------------------------------------------------------ note -> parcel
 function locate(x) {
+  if (x.layer === 'cases') { var rec = caseRecord(x); if (rec) return rec; }
   var got = [], missing = [], how = 'address';
   var add = function (p) { if (p && !got.some(function (g) { return g.id === p.id && g.county === p.county; })) got.push(p); return !!p; };
   var parts = addresses(x.name);
-  if (!parts.length && !x.pins.length && !(x.owner && x.ac)) return { why: x.name ? 'No street number or parcel ID' : 'No address' };
+  if (!parts.length && !x.pins.length && !(x.owner && x.ac)) return { why: x.layer === 'cases' ? 'No street number, and no location in the city record' : x.name ? 'No street number or parcel ID' : 'No address' };
   var geo = parts.map(function (a) { return geocode(a[0] + ' ' + a[1] + ', ' + (x.city || x.county) + ', NC'); });
   var county = x.county.replace(/ county/i, '') || (geo.filter(Boolean)[0] || {}).county || '';
   if (!county && x.pins.length && x.city) county = (geocode(x.city + ', NC') || {}).county || '';
@@ -215,8 +309,10 @@ function locate(x) {
   var party = same(x.buyer, own) ? 'b' : same(x.seller, own) ? 's' : '', mine = x.owner && same(x.owner, own);
   var acOk = x.ac && ac && Math.abs(x.ac - ac) <= Math.max(0.06, x.ac * 0.035), condo = /CONDO/i.test(own);
   if (got.some(function (g) { return g.loose; }) && !party && !mine && !acOk) return { why: 'The map point lands on a parcel with a different address' };
-  if (missing.length && !party && !mine && how !== 'id') return { why: 'Not found: ' + missing.join(', ') };
-  if (x.layer === 'comps') {
+  // a case can cover many lots: its own street number is enough, and the ones found are shown
+  if (x.layer === 'cases') got = got.filter(function (g) { return !g.loose || acOk; });
+  else if (missing.length && !party && !mine && how !== 'id') return { why: 'Not found: ' + missing.join(', ') };
+  if (x.layer === 'cases') { /* no party or acreage test */ } else if (x.layer === 'comps') {
     if (x.ac && ac && !acOk) return { why: 'The note says ' + x.ac + ' acres; the parcel is ' + Math.round(ac * 100) / 100 };
     if (x.buyer && x.price && !party && !condo) return { why: 'County owner is neither the buyer nor the seller' };
   } else if (x.owner && !mine && how !== 'id') return { why: 'County owner does not match the note' };

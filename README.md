@@ -17,7 +17,6 @@ Live at https://southatlanticsites.github.io/south-atlantic-sight/
 | NCDOT planned projects, active construction, city limits | NCDOT | live |
 | Traffic volume by road | NCDOT 2025 AADT segments, `scripts/build_traffic_segments.py` | yearly, rerun by hand |
 | Zoning | 92 city and county map services listed in `js/zoning-sources.js`; the map switches source by area | live |
-| Development cases | Wake County, Durham | live |
 | Flood zones | NC Floodplain Mapping Program (state effective flood maps) | live |
 | Wetlands | US Fish and Wildlife NWI | live |
 | Schools, water and sewer areas, aerial photos | NC OneMap | live |
@@ -26,7 +25,6 @@ Live at https://southatlanticsites.github.io/south-atlantic-sight/
 | Demographics | Census ACS 5-year block groups, aged with county growth factors | `build_demographics.py`, yearly |
 | Daytime workers | Census LEHD LODES8 workplace jobs by block (primary jobs) | `build_jobs.py`, yearly, after `build_demographics.py` |
 | Brand locations | All The Places | `build_brands.py`, weekly |
-| Property news | Google News and Business NC headlines | `build_news.py`, daily |
 
 ## Adding a layer
 
@@ -45,7 +43,7 @@ Add entries to `data/planned_facilities.json`; the layer appears once the file h
 ## Settings
 
 `js/config.js` holds the Google Maps browser key (restrict it by referrer in Google Cloud),
-the start view and the default layers. To geocode street addresses in news headlines with
+the start view and the default layers. To geocode the few brand locations listed without coordinates with
 Google instead of the Census geocoder, add a repository secret named `GOOGLE_GEOCODING_KEY`.
 
 ## Not in this repo
