@@ -15,6 +15,7 @@
 
   const STIP = [['TIP', 'Project ID'], ['Route', 'Route'], ['Description', 'Description'], ['Category', 'Funding category'], ['RightOfWayYear', 'Right-of-way year'], ['ConstructionYear', 'Construction year'], ['ProjectCost', 'Estimated cost'], ['Counties', 'Counties'], ['COMMENT', 'Notes']];
 
+  const WATER = { fill: '#2563EB', stroke: '#1D4ED8' };
   window.SIGHT_GROUPS = ['Property', 'Market', 'Transportation', 'Planning and zoning', 'Environment', 'Community', 'Utilities', 'Imagery'];
 
   window.SIGHT_LAYERS = [
@@ -64,10 +65,13 @@
       url: 'https://spartagis.ncem.org/arcgis/rest/services/Public/FRIS_FloodZones/MapServer', layers: [2], opacity: 0.6,
       note: 'North Carolina\'s effective flood maps (NC Floodplain Mapping Program, the state partner that produces FEMA\'s maps here). A screening view, not a flood determination.',
       identify: [{ layer: 2, title: 'Flood zone', tol: 1, pick: [['ZONE_LID_VALUE', 'Zone'], ['ZONESUB_LID_VALUE', 'Description'], ['SFHA_TF', 'In the 100-year floodplain'], ['STATIC_BFE', 'Base flood elevation (ft)']] }] },
-    { id: 'wetlands', group: 'Environment', name: 'Wetlands (National Wetlands Inventory)', type: 'arcgis', swatch: '#0F766E', minZoom: 12,
-      url: 'https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer', layers: [0], opacity: 0.65,
-      note: 'US Fish and Wildlife mapped wetlands. Indicative only; a delineation is needed for any site.',
-      identify: [{ layer: 0, title: 'Mapped wetland', tol: 1 }] },
+    // NCDOT's statewide copy of the federal map: the federal server refused most requests on 2026-12-30 (Mike approved the switch)
+    { id: 'wetlands', group: 'Environment', name: 'Wetlands (National Wetlands Inventory)', type: 'features', swatch: '#0F766E', minZoom: 13,
+      url: 'https://services.arcgis.com/NuWFvHYDMVmmxMeM/arcgis/rest/services/UWFWS_National_Wetland_Inventory/FeatureServer/0', kind: 'polygon', max: 2000, split: true, fields: 'OBJECTID,WETLAND_TYPE', spot: 'wetland',
+      style: { fill: '#0F766E', stroke: '#115E59' }, by: { field: 'WETLAND_TYPE', styles: { 'Freshwater Pond': WATER, Lake: WATER, Riverine: WATER, 'Estuarine and Marine Deepwater': WATER } },
+      legend: '<h4>Mapped wetlands</h4><div class="row"><i style="background:rgba(15,118,110,.35);border:1px solid #115E59"></i>Wetland</div><div class="row"><i style="background:rgba(37,99,235,.35);border:1px solid #1D4ED8"></i>Pond, lake, stream or open water</div><p>Zoom 13+ to see them.</p>',
+      note: 'US Fish and Wildlife Service National Wetlands Inventory, from the statewide copy NCDOT downloaded in February 2026. Indicative only; a delineation is needed for any site.',
+      identify: [{ url: 'https://services.arcgis.com/NuWFvHYDMVmmxMeM/arcgis/rest/services/UWFWS_National_Wetland_Inventory/FeatureServer/0', title: 'Mapped wetland or water', tol: 1, pick: [['WETLAND_TYPE', 'Type'], ['Attribute', 'Federal code'], ['Acres', 'Size of the whole feature (acres)']] }] },
 
     { id: 'tanks', group: 'Environment', name: 'Storage tanks and contamination', type: 'custom', swatch: 'dot:#DC2626', minZoom: 12,
       note: 'State records from NC DEQ, Division of Waste Management: underground tank leaks and other spills, gas stations and other sites with registered tanks, former tank sites, dry cleaners, hazardous sites, old landfills and brownfields. Our copy refreshes weekly. Click a spot for every record within 500 feet. Dots can be off by a parcel or more, some former tank sites have no location in the state\'s list, and a spot with no dots is not proof of clean ground. A screening view that does not replace a Phase I environmental report.' },

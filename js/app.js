@@ -480,16 +480,22 @@
       if (!b) return;
       const my = ++seq, sw = b.getSouthWest(), ne = b.getNorthEast();
       const p = { where: def.where || '1=1', geometry: [sw.lng(), sw.lat(), ne.lng(), ne.lat()].join(','), geometryType: 'esriGeometryEnvelope',
-        inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', outSR: 4326, f: 'geojson', resultRecordCount: def.max || 1000 };
+        inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: def.fields || '*', outSR: 4326, f: 'geojson', resultRecordCount: def.max || 1000 };
       p.maxAllowableOffset = (ne.lng() - sw.lng()) / (def.detail || 1500);
       try {
-        const r = await fetch(def.url + '/query?' + qs(p));
-        const gj = await r.json();
+        const ask = async g => { const d = await fetch(def.url + '/query?' + qs(Object.assign({}, p, g))).then(r => r.json()); if (d.error) throw new Error(d.error.message); return d; };
+        let gj = await ask(), cut = (gj.features || []).length >= (def.max || 1000);
         if (my !== seq || !visible) return;
-        if (gj.error) throw new Error(gj.error.message);
+        if (cut && def.split) {      // too many for one answer: ask for each quarter of the view
+          const x = [sw.lng(), (sw.lng() + ne.lng()) / 2, ne.lng()], y = [sw.lat(), (sw.lat() + ne.lat()) / 2, ne.lat()], seen = new Set();
+          const q = await Promise.all([[0, 0], [1, 0], [0, 1], [1, 1]].map(k => ask({ geometry: [x[k[0]], y[k[1]], x[k[0] + 1], y[k[1] + 1]].join(',') })));
+          if (my !== seq || !visible) return;
+          cut = q.some(d => (d.features || []).length >= def.max);
+          gj = { type: 'FeatureCollection', features: [].concat.apply([], q.map(d => d.features || [])).filter(f => { const id = f.properties.OBJECTID; if (seen.has(id)) return false; seen.add(id); return true; }) };
+        }
         data.forEach(f => data.remove(f));
         data.addGeoJson(gj);
-        rowState(def.id, (gj.features || []).length >= (def.max || 1000) ? 'Showing the first ' + num(def.max || 1000) + ' here; zoom in for all.' : '', 'hint');
+        rowState(def.id, cut ? 'Showing the first ' + num((gj.features || []).length) + ' here; zoom in for all.' : '', 'hint');
       } catch (e) {
         if (my === seq) rowState(def.id, 'The source for this layer is not responding right now.', 'warn');
       }
