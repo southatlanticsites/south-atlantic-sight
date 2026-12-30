@@ -3,7 +3,7 @@
 //   arcgis   - a public ArcGIS MapServer drawn by its own server (one image per view) with click lookup
 //   image    - an ArcGIS ImageServer (aerial photos)
 //   features - a hosted feature layer drawn in the browser
-//   custom   - built in app.js (listings, news, brands, demographics, school zones)
+//   custom   - built in app.js (news, brands, demographics, school zones)
 //   grid     - local line data cut into grid cells under data/ (scripts/build_johnston.py), drawn as canvas tiles
 (function () {
   const NC1 = 'https://services.nconemap.gov/secure/rest/services/';
@@ -20,8 +20,6 @@
 
   window.SIGHT_LAYERS = [
     // ---------- Property
-    { id: 'listings', group: 'Property', name: 'South Atlantic Sites listings', type: 'custom', swatch: '#C9A249',
-      note: 'Current SAS listings with flyers.' },
     { id: 'parcels', group: 'Property', name: 'Parcels', type: 'arcgis', swatch: 'line:#E6399B',
       url: NC1 + 'NC1Map_Parcels/MapServer', layers: [1], minZoom: 14, opacity: 0.95,
       note: 'Zoom in to see lines; click a parcel for details. Wake, Durham, Guilford, Forsyth, New Hanover and Johnston come straight from the county: details are live on each click (Johnston weekly) and the lines are refreshed weekly. Every other county comes from NC OneMap, which counties update about quarterly. Where this map keeps its own copy (the Wilmington, Triangle, Triad and Fayetteville areas) parcels keep working when those servers are down.' },

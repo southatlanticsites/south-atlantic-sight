@@ -14,12 +14,6 @@ window.SIGHT_BEFORE_APP = async function (S) {
     await new Promise(() => {});  // stop here while the browser moves to that page
   }
 
-  // clients don't get the South Atlantic Sites listings layer; admins and brokers do
-  if (!S.me.is_admin && !S.me.is_broker) {
-    window.SIGHT_LAYERS = window.SIGHT_LAYERS.filter(l => l.id !== 'listings');
-    window.SIGHT_CONFIG.defaultLayers = window.SIGHT_CONFIG.defaultLayers.filter(id => id !== 'listings');
-  }
-
   // title: a client sees their team's name, South Atlantic Sites sees the firm name
   const name = mine.length === 1 ? mine[0].name : 'South Atlantic Sight';
   const h = document.querySelector('#brand h1'); if (h) h.textContent = name;

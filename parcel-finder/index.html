@@ -74,7 +74,6 @@
       <button role="tab" data-tab="here" aria-selected="false">This spot</button>
       <button role="tab" data-tab="news" aria-selected="false">News</button>
       <button role="tab" data-tab="admin" aria-selected="false" hidden id="tab-admin-btn">Admin</button>
-      <button role="tab" data-tab="listings" aria-selected="false" hidden>Listings</button>
     </nav>
 
     <div id="tabpanes">
@@ -88,7 +87,6 @@
       </section>
       <section id="tab-news" role="tabpanel" hidden></section>
       <section id="tab-admin" role="tabpanel" hidden></section>
-      <section id="tab-listings" role="tabpanel" hidden></section>
     </div>
 
     <footer id="fine">
@@ -115,22 +113,22 @@
   </main>
 </div>
 
-<script src="js/config.js?v=34"></script>
-<script src="js/layers.js?v=34"></script>
-<script src="js/zoning-sources.js?v=34"></script>
-<script src="js/sewer-sources.js?v=34"></script>
-<script src="js/water-sources.js?v=34"></script>
+<script src="js/config.js?v=35"></script>
+<script src="js/layers.js?v=35"></script>
+<script src="js/zoning-sources.js?v=35"></script>
+<script src="js/sewer-sources.js?v=35"></script>
+<script src="js/water-sources.js?v=35"></script>
 <script>
 window.COLLAB_MAP = 'hub'; // invite emails link back to this map
-// map/hub.js picks the layers for whoever signs in (team-only layers, no SAS listings for clients)
+// map/hub.js picks the layers for whoever signs in (team-only layers)
 </script>
 <script src="culvers/config.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- collab.js signs the visitor in, then loads js/app.js (the map) -->
-<script src="map/hub.js?v=3"></script>
+<script src="map/hub.js?v=4"></script>
 <script src="parcel-finder/finder.js?v=1"></script>
 <!-- phone layout: does nothing on PCs and tablets -->
 <script src="js/mobile.js?v=1"></script>
-<script src="culvers/collab.js?v=21"></script>
+<script src="culvers/collab.js?v=22"></script>
 </body>
 </html>

@@ -92,7 +92,7 @@ dd{margin:0;overflow-wrap:anywhere}
 .fineprint{color:var(--mist);font-size:12px;margin:6px 0 0}
 .loading{color:var(--mist)}
 
-/* news + listings */
+/* news */
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
 .chips button{background:transparent;border:1px solid var(--line);color:var(--cream);border-radius:999px;padding:3px 10px;cursor:pointer;font-size:12.5px}
 .chips button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--navy);font-weight:600}
@@ -134,8 +134,6 @@ dd{margin:0;overflow-wrap:anywhere}
 
 /* markers */
 .mk{position:absolute;transform:translate(-50%,-50%);cursor:pointer;white-space:nowrap;user-select:none}
-.mk-listing{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:translate(-50%,-100%) rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
-.mk-listing.active{outline:3px solid var(--gold2)}
 .mk-news{min-width:22px;height:22px;border-radius:11px;color:#fff;font-size:12px;font-weight:600;text-align:center;line-height:19px;padding:0 5px;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .mk-place{min-width:24px;height:24px;border-radius:12px;background:#C62828;color:#fff;font-size:12px;font-weight:700;text-align:center;line-height:20px;padding:0 4px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:pointer}
 .mk-place.active{background:var(--navy);z-index:5}

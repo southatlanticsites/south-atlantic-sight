@@ -23,7 +23,6 @@ Live at https://southatlanticsites.github.io/south-atlantic-sight/
 | Schools, water and sewer areas, aerial photos | NC OneMap | live |
 | Fire and EMS stations | USGS National Map | live |
 | Opportunity Zones, transmission lines | HUD, HIFLD | live |
-| SAS listings | the existing sas-property-map page | live |
 | Demographics | Census ACS 5-year block groups, aged with county growth factors | `build_demographics.py`, yearly |
 | Daytime workers | Census LEHD LODES8 workplace jobs by block (primary jobs) | `build_jobs.py`, yearly, after `build_demographics.py` |
 | Brand locations | All The Places | `build_brands.py`, weekly |

@@ -134,7 +134,7 @@
     // the one-link page (map/hub.js) sets up layers for this person before the map loads
     if (window.SIGHT_BEFORE_APP) { try { await window.SIGHT_BEFORE_APP(S); } catch (e) { console.error('hub', e); } }
     const s = document.createElement('script');
-    s.src = 'js/app.js?v=34';
+    s.src = 'js/app.js?v=35';
     document.body.appendChild(s);
   }
 
@@ -164,7 +164,7 @@
     if (S.me.is_broker && S.me.broker_suspended) {
       $('#tab-pings').innerHTML = '<p class="empty">Your team access is paused. Contact South Atlantic Sites.</p>';
     } else if (S.me.is_broker && !S.me.is_admin && !runsTeams()) {
-      $('#tab-pings').innerHTML = '<p class="empty">Client pings and notes are private to each team, so they are not shown here. The map, listings and development territories are.</p>';
+      $('#tab-pings').innerHTML = '<p class="empty">Client pings and notes are private to each team, so they are not shown here. The map and development territories are.</p>';
     } else if (!myTeams().length && !S.me.is_admin) {
       $('#tab-pings').innerHTML = '<p class="empty">Your account isn\'t on a team yet, so pinging is off. South Atlantic Sites will add you shortly; the map works in the meantime.</p>';
     }
@@ -389,7 +389,7 @@
       '<input name="full_name" placeholder="Full name" required maxlength="80">' +
       '<input name="email" type="email" placeholder="Email" required>' +
       '<input name="company" placeholder="Company (optional)" maxlength="80">' +
-      '<select name="team_id" required><option value="">Team…</option><option value="__broker">SAS broker (no team; sees map, listings, territories)</option>' + teamOpts + '</select>' +
+      '<select name="team_id" required><option value="">Team…</option><option value="__broker">SAS broker (no team; sees map, territories)</option>' + teamOpts + '</select>' +
       '<button class="gold" type="submit">Send invitation</button><span class="pg-msg" role="status"></span></form>' +
       '<p class="fineprint">They get an email from South Atlantic Sites with a link to set their password. If they already have an account, they are just added to the team.</p></div>' +
       '<div class="sec"><h3>New team (one per franchise group)</h3><form id="ad-team" class="adform row">' +

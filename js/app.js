@@ -1147,75 +1147,6 @@
   }
   H.news = { show() { news.visible = true; loadNews().then(() => { renderNews(); newsMarkers(); }); }, hide() { news.visible = false; newsMarkers(); if (news.items) renderNews(); }, refresh() {} };
 
-  // ------------------------------------------------------------------ SAS listings
-  const TYPE_COLOR = { 'For Lease': '#2563EB', 'For Sale': '#DC2626', 'Ground Lease': '#16A34A', 'For Sale or Lease': '#9333EA', 'For Sale or Ground Lease': '#EA580C' };
-  const listings = { items: null, markers: [], visible: false, active: -1 };
-  async function loadListings() {
-    if (listings.loading) return listings.loading;
-    listings.loading = (async () => {
-      let items = null;
-      try {
-        const html = await (await fetch(CFG.listingsUrl, { cache: 'no-cache' })).text();
-        const m = /const LISTINGS = (\[[\s\S]*?\n\]);/.exec(html);
-        if (m) items = JSON.parse(m[1]);
-      } catch (e) { /* fall through to the snapshot */ }
-      if (!items) items = await (await fetch(CFG.listingsFallback)).json();
-      listings.items = items;
-      renderListings();
-      for (const l of items) {             // geocode with the Maps key; cached in the browser afterwards
-        const q = l.address + ', ' + l.city, key = 'sight-geo:' + q;
-        let c = null;
-        try { c = JSON.parse(localStorage.getItem(key)); } catch (e) {}
-        if (!c) {
-          try {
-            const r = await geocoder.geocode({ address: q, region: 'us' });
-            const loc = r.results[0].geometry.location;
-            c = { lat: loc.lat(), lng: loc.lng() };
-            try { localStorage.setItem(key, JSON.stringify(c)); } catch (e) {}
-          } catch (e) { c = null; }
-        }
-        l._pos = c;
-      }
-      listingMarkers();
-    })();
-    return listings.loading;
-  }
-  function listingMarkers() {
-    listings.markers.forEach(m => m.setMap(null)); listings.markers = [];
-    if (!listings.visible || !listings.items) return;
-    listings.items.forEach((l, i) => {
-      if (!l._pos) return;
-      const m = new HtmlMarker(l._pos, 'mk-listing' + (i === listings.active ? ' active' : ''), '', () => selectListing(i, false), l.name + ' (' + l.type + ')');
-      m.color = TYPE_COLOR[l.type] || '#C9A249';
-      listings.markers.push(m);
-    });
-  }
-  function selectListing(i, pan) {
-    listings.active = i;
-    renderListings(); listingMarkers(); showTab('listings');
-    const card = document.querySelector('.card.active');
-    if (card) card.scrollIntoView({ block: 'nearest' });
-    const l = listings.items[i];
-    if (pan && l._pos) map.moveCamera({ center: l._pos, zoom: Math.max(map.getZoom(), 15) });
-  }
-  function renderListings() {
-    const pane = $('#tab-listings');
-    if (!listings.items) { pane.innerHTML = '<p class="empty">Loading listings…</p>'; return; }
-    pane.innerHTML = '<p class="filterline">' + listings.items.length + ' South Atlantic Sites listings. Select one to zoom to it.</p>' +
-      listings.items.map((l, i) => '<div class="card' + (i === listings.active ? ' active' : '') + '" data-i="' + i + '" tabindex="0">' +
-        '<span class="ty" style="color:' + (TYPE_COLOR[l.type] ? '#fff' : '#fff') + '"><span class="tag" style="background:' + (TYPE_COLOR[l.type] || '#C9A249') + '">' + esc(l.type) + '</span></span>' +
-        '<h3>' + esc(l.name) + '</h3><p>' + esc(l.address + ', ' + l.city) + '</p>' +
-        '<p class="facts">' + esc([l.size, l.price].filter(Boolean).join(', ')) + '</p>' +
-        (i === listings.active ? '<p>' + esc(l.highlights || '') + '</p><p>Zoning ' + esc(l.zoning || 'n/a') + '. ' + esc(l.use || '') + '. Available: ' + esc(l.available || 'n/a') + '.</p>' +
-          '<p>Contact ' + esc(l.broker || 'South Atlantic Sites') + (l.flyer ? ' &nbsp;<a href="' + esc(l.flyer) + '" target="_blank" rel="noopener">Open the flyer</a>' : '') + '</p>' : '') + '</div>').join('');
-    pane.querySelectorAll('.card').forEach(c => {
-      const go = e => { if (e.target.tagName === 'A') return; selectListing(+c.dataset.i, true); };
-      c.addEventListener('click', go);
-      c.addEventListener('keydown', e => { if (e.key === 'Enter') go(e); });
-    });
-  }
-  H.listings = { show() { listings.visible = true; loadListings().then(listingMarkers); }, hide() { listings.visible = false; listingMarkers(); }, refresh() {} };
-
   // ------------------------------------------------------------------ planned schools / fire stations
   const planned = { items: null, markers: [] };
   H.planned = {
@@ -1658,7 +1589,6 @@
     }
     if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + '<div style="display:flex;width:242px;max-width:100%">' + VOLUME.map((c, i) => '<div title="' + num(i * VOLUME_STEP) + (i < VOLUME.length - 1 ? ' to ' + num((i + 1) * VOLUME_STEP - 1) : ' or more') + '" style="flex:1;min-width:0;font-size:10px;white-space:nowrap"><div style="height:12px;background:' + c + '"></div>' + (i % 2 ? '' : i * VOLUME_STEP / 1000 + (i ? 'k' : '') + (i === VOLUME.length - 1 ? '+' : '')) + '</div>').join('') + '</div><p>Each color is a 5,000 step. NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
     if (on.has('news')) parts.push('<h4>Property news</h4>' + Object.keys(NEWS_COLORS).map(c => '<div class="row"><i class="dot" style="background:' + NEWS_COLORS[c] + '"></i>' + c + '</div>').join(''));
-    if (on.has('listings') && !window.matchMedia('(max-width:760px)').matches) parts.push('<h4>SAS listings</h4>' + Object.keys(TYPE_COLOR).map(c => '<div class="row"><i class="dot" style="background:' + TYPE_COLOR[c] + '"></i>' + c + '</div>').join(''));
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
     if (on.has('water')) parts.push('<h4>Water lines</h4><div class="row"><i style="background:#2563EB;height:3px"></i>Public water main</div><div class="row"><i class="dot" style="background:#2563EB"></i>Fire hydrant (where mains are not published)</div><p>Thicker lines are larger mains. Zoom 14+ for mains, 15+ for hydrants.</p>');
     box.hidden = !parts.length;
@@ -2015,7 +1945,7 @@
     });
     Object.assign(H, window.SIGHT_HANDLERS || {});  // layers an add-on page brings (e.g. a team's private territory)
     buildLayerPanel();
-    renderListings(); renderNews(); loadNews();
+    renderNews(); loadNews();
 
     fetch('data/planned_facilities.json').then(r => r.json()).then(d => { planned.items = d; if (!d.length) rowEls.planned.hidden = true; else if (on.has('planned')) H.planned.show(); })
       .catch(() => { rowEls.planned.hidden = true; });
