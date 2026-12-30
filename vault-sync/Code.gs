@@ -46,8 +46,21 @@ function run(dry) {
   var cur = db({});
   var out = build(listNotes(), cur, function () { return Date.now() < stop; });
   console.log(JSON.stringify(out.counts));
-  if (dry) { console.log(JSON.stringify(out.body.waiting)); return; }
+  console.log(JSON.stringify(changes(cur.rows || [], out.body.rows)));
+  if (dry) return;
   console.log(JSON.stringify(db({ p_body: out.body })));
+}
+// what differs from the last copy: pins added, moved or dropped
+function changes(before, after) {
+  var old = {}, now = {}, o = { added: [], moved: [], dropped: [] };
+  before.forEach(function (r) { old[r.note] = r; });
+  after.forEach(function (r) {
+    now[r.note] = 1;
+    if (!old[r.note]) o.added.push([r.name, r.city, r.pins, r.check]);
+    else if (JSON.stringify(old[r.note].pins) !== JSON.stringify(r.pins)) o.moved.push([old[r.note].name, r.name, old[r.note].pins, r.pins]);
+  });
+  before.forEach(function (r) { if (!now[r.note]) o.dropped.push([r.name, r.city]); });
+  return o;
 }
 function db(args) {
   args.p_token = PropertiesService.getScriptProperties().getProperty('TOKEN');
