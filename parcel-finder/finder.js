@@ -151,6 +151,7 @@
   function item(h) {
     const C = h.D.C, i = h.i, r = road(h), k = F.chk.get(h.key), rows = [];
     rows.push((Math.round(C.ac[i] * 100) / 100) + ' ac' + (C.fl[i] & 1 ? ' (measured)' : ''), bldTxt(C.bld[i]), C.val[i] ? money(C.val[i]) + ' tax value' : 'no tax value listed');
+    if (C.pr[i]) rows.push('last price ' + money(C.pr[i]) + ' (' + C.py[i] + ')');
     return '<li><button type="button" class="pf-i" data-k="' + h.key + '"><b data-o="' + h.key + '">' + esc((F.det.get(h.key) || {}).title || 'Loading…') + '</b><span data-a="' + h.key + '">' + esc((F.det.get(h.key) || {}).sub || h.c.county + ' County') + '</span>' +
       '<span class="pf-r">' + (r.v ? num(r.v) + ' a day, ' + esc(r.n || 'local road') + (r.f ? ' (likely freeway)' : '') : 'No counted road') + (C.v2[i] ? ' + ' + num(C.v2[i]) + ' on a second road' : '') + '</span><span>' + esc(rows.join(' · ')) + '</span>' +
       (k ? '<span class="pf-k">Zoning: ' + esc(k.z) + '<br>Sewer: ' + esc(k.s) + '<br>Water: ' + esc(k.w) + '</span>' : '') + '</button></li>';
@@ -277,11 +278,11 @@
     return new Blob(parts.concat(dir, [end]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   };
   F.sheet = function (hits) {
-    const cols = [['County', 13], ['Parcel ID', 16], ['Owner', 34], ['Owner type', 14], ['Owner mailing address', 42], ['Property address', 28], ['City', 14], ['Acres', 9, 4], ['Acres from', 14], ['Vehicles a day', 11, 2], ['Road', 28], ['Second road vehicles a day', 13, 2], ['Road looks like a freeway', 12], ['Building share of value', 12], ['Total tax value', 14, 3], ['Tax value per acre', 14, 3], ['Land value', 13, 3], ['Building value', 13, 3], ['County land use', 20], ['Year built', 9], ['Last sale or deed', 12], ['Zoning', 26], ['Nearest sewer', 34], ['Nearest water', 34], ['Latitude', 10], ['Longitude', 10], ['Map', 12]];
+    const cols = [['County', 13], ['Parcel ID', 16], ['Owner', 34], ['Owner type', 14], ['Owner mailing address', 42], ['Property address', 28], ['City', 14], ['Acres', 9, 4], ['Acres from', 14], ['Vehicles a day', 11, 2], ['Road', 28], ['Second road vehicles a day', 13, 2], ['Road looks like a freeway', 12], ['Building share of value', 12], ['Total tax value', 14, 3], ['Tax value per acre', 14, 3], ['Land value', 13, 3], ['Building value', 13, 3], ['County land use', 20], ['Year built', 9], ['Last sale or deed', 12], ['Last recorded price', 14, 3], ['Price year', 9], ['Zoning', 26], ['Nearest sewer', 34], ['Nearest water', 34], ['Latitude', 10], ['Longitude', 10], ['Map', 12]];
     const rows = hits.map(h => {
       const C = h.D.C, i = h.i, d = F.det.get(h.key), r = (d && d.r) || [], k = F.chk.get(h.key) || {}, p = at(h), v = road(h), b = C.bld[i], many = C.fl[i] & 2;
       return [h.c.county, r[0], r[1] || (d ? d.title : 'Did not load'), r[1] ? ['Person or other', 'Company', 'Public, HOA, church, utility'][C.own[i]] : '', r[4], r[2], r[3], Math.round(C.ac[i] * 100) / 100, C.fl[i] & 1 ? 'Measured from map' : 'County record', v.v || null, v.v ? v.n : '', C.v2[i] || null, v.f ? 'Likely' : '',
-        b === 255 ? 'Not known' : b === 0 ? 'No building value' : b + '%', C.val[i] || null, C.val[i] ? Math.round(C.val[i] / C.ac[i]) : null, many ? null : r[7] || null, many ? null : r[8] || null, F.idx.uses[C.use[i]], r[11] || null, C.yr[i] || null, k.z, k.s, k.w, p.lat, p.lng, { text: 'Open', href: location.origin + '/#c=' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + '&z=18&b=hybrid&l=parcels' }];
+        b === 255 ? 'Not known' : b === 0 ? 'No building value' : b + '%', C.val[i] || null, C.val[i] ? Math.round(C.val[i] / C.ac[i]) : null, many ? null : r[7] || null, many ? null : r[8] || null, F.idx.uses[C.use[i]], r[11] || null, C.yr[i] || null, C.pr[i] || null, C.pr[i] ? C.py[i] : null, k.z, k.s, k.w, p.lat, p.lng, { text: 'Open', href: location.origin + '/#c=' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + '&z=18&b=hybrid&l=parcels' }];
     });
     return { name: 'Parcels', filter: true, rows: [cols.map(c => c[0])].concat(rows), widths: cols.map(c => c[1]), styles: cols.map(c => c[2] || 0) };
   };
@@ -291,7 +292,7 @@
       ['Total tax value', q.valMax === Infinity ? any : 'Up to ' + money(q.valMax)], ['Vehicles a day', q.v1 ? num(q.v1) + ' or more' : any], ['Second road', q.v2 ? num(q.v2) + ' or more' : any], ['Likely freeways', q.fwy ? 'Included' : 'Left out (' + num(F.fwy) + ' parcels)'], ['Owner lives', { '': any, away: 'Not at the property', out: 'Outside North Carolina' }[q.where]],
       ['Owner is', ['Anyone', 'A person or other', 'A company'][q.ownType + 1]], ['Owned at least', q.years ? q.years + ' years' : any], ['Government, HOA, church, utility', q.skipPublic ? 'Left out' : 'Included'], ['', ''],
       ['Parcel records', F.list.map(c => c.county + ': ' + (c.source === 'county' ? 'county records' : 'NC OneMap') + ', copied ' + c.built).join('; ')], ['Traffic', 'NCDOT 2025 average daily traffic. Interstates and ramps are never counted as frontage.'],
-      ['Frontage', 'Worked out from parcel lines and road centerlines. It does not prove legal access, a driveway or a median break.'], ['Zoning, sewer, water', 'Filled in only for parcels checked on the page. Distances are from the middle of the parcel. Confirm with the planning office and the utility.'], ['Accuracy', 'For screening only. Not a survey. Verify ownership, acreage and value with the county.']];
+      ['Frontage', 'Worked out from parcel lines and road centerlines. It does not prove legal access, a driveway or a median break.'], ['Last recorded price', 'Published only for Cumberland, Pender and Sampson so far. Blank means none is listed. Prices can cover several parcels or be partial interests: check the deed.'], ['Zoning, sewer, water', 'Filled in only for parcels checked on the page. Distances are from the middle of the parcel. Confirm with the planning office and the utility.'], ['Accuracy', 'For screening only. Not a survey. Verify ownership, acreage and value with the county.']];
     gaps().forEach(t => r.push(['Missing data', t]));
     return { name: 'Search and sources', rows: r, widths: [32, 110], styles: [6, 6] };
   }
@@ -316,6 +317,8 @@
     if (hub) await hub(S);
   };
   document.addEventListener('sight:ready', async () => {
+    // no parcel finder on phones (Mike, 2026-12-30): js/mobile.js marks them with html.phone
+    if (document.documentElement.classList.contains('phone')) { ['#tabs [data-tab=find]', '#tab-find'].forEach(q => $(q).remove()); window.SIGHT.showTab('pings'); return; }
     window.SIGHT.showTab('find');
     try { F.idx = await fetch('data/finder/index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); form(); }
     catch (e) { console.error('finder', e); $('#tab-find').innerHTML = '<p class="empty">The parcel finder did not load. Reload the page to try again.</p>'; }

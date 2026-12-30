@@ -1,4 +1,4 @@
-"""County parcels -> self-hosted tiles in data/parcels/<county>/. Wake, Durham, Guilford, Forsyth, New Hanover and Johnston
+"""County parcels -> self-hosted tiles in data/parcels/<county>/. Eleven counties
 come straight from the county (county_sources.py); every other county comes from NC OneMap's statewide parcel service.
 
 Why: the live NC OneMap service went to "Token Required" for several days in Dec 2026. A hosted copy keeps
@@ -8,12 +8,13 @@ Layout per county (cell = 0.01 degree square):
   g/<i>_<j>.json   outlines to draw:  [[encoded ring, ...], "<home cell>", <row number>]   (each outline is stored whole, in every
                    cell it touches, so no false lines are drawn at cell edges)
   a/<i>_<j>.json   details for the parcels whose centre is in that cell, same order as the row number:
-                   [parcel id, owner, site address, site city, owner mailing, acres, assessed, land, building, last sale (YYYY-MM), use, year built]
+                   [parcel id, owner, site address, site city, owner mailing, acres, assessed, land, building, last sale (YYYY-MM), use, year built] and, where the
+                   county publishes one, [last recorded sale price, its date YYYY-MM]
   big.json         the few very large tracts (lakes, forests), stored once: [rings, home, idx, [west, south, east, north]]
   meta.json        county, bounds, cells, uses, source dates, parcel count
 data/parcels/index.json lists the counties built, with bounds.
 
-        python3 scripts/build_parcels.py --county-direct           (only the six that come straight from the county)
+        python3 scripts/build_parcels.py --county-direct           (only the ones that come straight from the county)
 Usage:  python3 scripts/build_parcels.py Johnston [Wake ...]      (county names as NC OneMap spells them)
         python3 scripts/build_parcels.py --regions                 (all counties in COUNTIES below)
 Raw pages are cached in $PARCEL_CACHE (default /tmp/parcel_cache) so reruns are quick.
@@ -117,7 +118,7 @@ def earlier(name):
     """Forsyth and New Hanover publish no land use, Forsyth no land/building split, Forsyth and Guilford no city. Those carry forward from the copy being replaced
     (first filled from NC OneMap, Dec 2026) by parcel ID; the value split only while the total is unchanged."""
     d = os.path.join(OUT, name.lower().replace(' ', '_'))
-    if name not in ('Forsyth', 'New Hanover', 'Guilford') or not os.path.exists(os.path.join(d, 'meta.json')):
+    if name not in ('Forsyth', 'New Hanover', 'Guilford', 'Pender', 'Brunswick') or not os.path.exists(os.path.join(d, 'meta.json')):
         return {}
     uses, out = json.load(open(os.path.join(d, 'meta.json')))['uses'], {}
     for fn in os.listdir(os.path.join(d, 'a')):
@@ -154,7 +155,9 @@ def build(name, feats):
         b = before.get(same_id(p.get('parno')))
         if b:
             p['scity'], p['parusedesc'] = p.get('scity') or b[0], p.get('parusedesc') or b[1]
-            if p.get('landval') is None and p.get('improvval') is None and b[2] and p.get('parval') and round(p['parval']) == b[2]:
+            if name == 'Brunswick' and p.get('parval') is None:      # its service has no tax values
+                p['parval'], p['landval'], p['improvval'] = b[2], b[3], b[4]
+            elif p.get('landval') is None and p.get('improvval') is None and b[2] and p.get('parval') and round(p['parval']) == b[2]:
                 p['landval'], p['improvval'] = b[3], b[4]
         polys = list(geom.geoms) if geom.geom_type == 'MultiPolygon' else [geom]
         rings = []
@@ -181,7 +184,8 @@ def build(name, feats):
                   round(p['parval']) if isinstance(p.get('parval'), (int, float)) and p['parval'] > 0 else None,
                   round(p['landval']) if isinstance(p.get('landval'), (int, float)) and p['landval'] > 0 else None,
                   round(p['improvval']) if isinstance(p.get('improvval'), (int, float)) and p['improvval'] > 0 else None,
-                  ym(p.get('saledate'), p.get('saledatetx')), use_ix[use], sy if isinstance(sy, int) and sy > 1700 else None])
+                  ym(p.get('saledate'), p.get('saledatetx')), use_ix[use], sy if isinstance(sy, int) and sy > 1700 else None]
+                 + ([round(p['price']), ym(p['pricedate'], None)] if p.get('price') else []))
         t = p.get('transfdate')
         if isinstance(t, (int, float)):
             newest = max(newest, t)
@@ -214,6 +218,7 @@ def build(name, feats):
     meta = {'county': name, 'big': len(big), 'cell': CELL, 'cells': sorted(cells_g), 'bounds': [round(x, 5) for x in bnds], 'uses': uses, 'parcels': rows_n,
             'stateCopy': datetime.datetime.fromtimestamp(newest / 1000, datetime.timezone.utc).strftime('%Y-%m-%d') if newest else None,
             'source': 'county' if name in county_sources.NAMES else 'state', 'dateLabel': county_sources.DATE_LABEL.get(name, 'Last sale'),
+            **({'note': county_sources.NOTE[name]} if name in county_sources.NOTE else {}),
             'built': datetime.date.today().isoformat()}
     json.dump(meta, open(os.path.join(d, 'meta.json'), 'w'), separators=(',', ':'))
     print(f'{name}: {rows_n} parcels, {len(cells_g)} cells, {len(big)} big tracts, {dropped} placeholder dropped, outlines {size / 1e6:.1f} MB, details {asize / 1e6:.1f} MB (before gzip)', flush=True)
@@ -246,7 +251,7 @@ def main(names):
             print(f'{n}: already built today, skipping', flush=True)
             continue
         try:
-            build(n, county_sources.fetch(n, CACHE) if n in county_sources.NAMES else fetch_county(n)[0])
+            build(n, county_sources.fetch(n, CACHE, fetch_county) if n in county_sources.NAMES else fetch_county(n)[0])
         except SystemExit as e:
             failed.append(n); print(e, flush=True)
         except Exception as e:

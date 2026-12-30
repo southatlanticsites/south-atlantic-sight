@@ -230,13 +230,13 @@ def build(src, c, V, F, NM, G):
         if share == 0 and r[11]: share = 255                              # a year built with no building value: do not call it vacant
         yr = sale_year(r[9])
         recs.append((k[0], k[1], zlib.crc32((r[0] or '').encode()) & 0xffff, ctr[i][0] / KX, ctr[i][1] / KY, ac, tot, share, u, owner_kind(r[1]) if r[1] else 0, owner_state(r[4]),
-                     absentee(r[2], r[4]), yr, v1[i], v2[i], vf[i], r1[i], rf[i], (1 if drawn else 0) | (2 if len(ks) > 1 else 0)))
+                     absentee(r[2], r[4]), yr, v1[i], v2[i], vf[i], r1[i], rf[i], (1 if drawn else 0) | (2 if len(ks) > 1 else 0), r[12] if len(r) > 12 else 0, sale_year(r[13]) if len(r) > 13 else 0))
     recs.sort(key=lambda r: (r[0], r[1]))
     cells = sorted({r[0] for r in recs}); ci = {k: i for i, k in enumerate(cells)}
     col = lambda i: [r[i] for r in recs]
     cols = [('cell', '<u2', [ci[x] for x in col(0)]), ('row', '<u2', col(1)), ('hash', '<u2', col(2)), ('lng', '<i4', np.round(np.array(col(3)) * 1e5)), ('lat', '<i4', np.round(np.array(col(4)) * 1e5)),
             ('ac', '<f4', col(5)), ('val', '<u4', np.round(np.array(col(6), float))), ('bld', 'u1', col(7)), ('use', 'u1', col(8)), ('own', 'u1', col(9)), ('st', 'u1', col(10)), ('abs', 'u1', col(11)),
-            ('yr', '<u2', col(12)), ('v1', '<u4', col(13)), ('v2', '<u4', col(14)), ('vf', '<u4', col(15)), ('r1', '<u2', col(16)), ('rf', '<u2', col(17)), ('fl', 'u1', col(18))]
+            ('yr', '<u2', col(12)), ('v1', '<u4', col(13)), ('v2', '<u4', col(14)), ('vf', '<u4', col(15)), ('r1', '<u2', col(16)), ('rf', '<u2', col(17)), ('fl', 'u1', col(18)), ('pr', '<u4', np.minimum(np.array(col(19), float), 4e9)), ('py', '<u2', col(20))]
     cols.sort(key=lambda x: -int(x[1][-1])); N = len(recs)
     head = dict(n=N, cells=cells, roads=names, cols=[[k, t.replace('<', '')] for k, t, _ in cols], built=meta['built'])
     hb = json.dumps(head, separators=(',', ':')).encode(); hb += b' ' * (-(len(hb) + 4) % 4)
@@ -244,7 +244,7 @@ def build(src, c, V, F, NM, G):
     z = gzip.compress(body, 9, mtime=0); open(os.path.join(OUT, c['dir'] + '.bin'), 'wb').write(z)
     sh = np.array(col(7)); us = np.array(col(8)); pct = lambda m: round(100 * float(np.mean(m)))
     info = dict(dir=c['dir'], county=c['county'], bounds=c['bounds'], n=N, bytes=len(z), built=meta['built'], source=c['source'],
-                has=dict(use=pct(us > 0), bld=pct(sh < 255), owner=pct([bool(rows[(r[0], r[1])][1]) for r in recs]), sale=pct(np.array(col(12)) > 0), state=pct(np.array(col(10)) > 0), value=pct(np.array(col(6), float) > 0)))
+                has=dict(use=pct(us > 0), bld=pct(sh < 255), owner=pct([bool(rows[(r[0], r[1])][1]) for r in recs]), sale=pct(np.array(col(12)) > 0), state=pct(np.array(col(10)) > 0), value=pct(np.array(col(6), float) > 0), price=pct(np.array(col(19), float) > 0)))
     print(c['dir'], N, f'{len(z)/1e6:.1f} MB', 'measured acres', pct(np.array(col(18)) & 1), 'front', int((np.array(col(13)) > 0).sum()), 'corner', int((np.array(col(14)) > 0).sum()), info['has'], flush=True)
     return info
 

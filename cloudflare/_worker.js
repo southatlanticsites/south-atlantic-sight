@@ -11,6 +11,9 @@ const PUBLIC = new Set(['/__signin.js', '/assets/sas-lantern.png', '/css/app.css
 // Census county, town and metro outlines: the invite-client function reads these without a sign-in when a broker's client is approved
 const OPEN = /^\/data\/areas-(county|place|msa|csa)\.geojson$/;
 
+// the parcel finder is for South Atlantic Sites admins and active brokers only, not clients (Mike, 2026-12-30)
+const STAFF = /^\/(parcel-finder|data\/finder)(\/|$)/i;
+
 const tokens = new Map(), access = new Map();
 let keys = null, keysAt = 0;
 
@@ -60,16 +63,17 @@ async function verify(token, env) {
 
 // admin, active broker, or on at least one team whose agreement hasn't expired.
 // Asked with the person's own token, so the database's row-level security gives the answer.
-async function allowed(who, token, env, ctx, force) {
+async function allowed(who, token, env, ctx, force, staff) {
   const sb = env.SB_URL || SB_URL, mem = access.get(who.sub);
-  if (!force && mem && mem.until > now()) return mem.ok;
+  const say = v => staff ? !!(v.ok && v.staff) : v.ok;
+  if (!force && mem && mem.until > now() && !(staff && mem.staff === undefined)) return say(mem);
   const ck = new Request('https://sas-pass.internal/access/' + who.sub), cache = caches.default;
   if (!force) {
     const c = await cache.match(ck);
-    if (c) { const v = await c.json(); if (v.until > now()) { remember(access, who.sub, v); return v.ok; } }
+    if (c) { const v = await c.json(); if (v.until > now() && !(staff && v.staff === undefined)) { remember(access, who.sub, v); return say(v); } }
   }
   const H = { headers: { apikey: SB_KEY, authorization: 'Bearer ' + token } };
-  let ok;
+  let ok, isStaff;
   try {
     const [pr, tr] = await Promise.all([
       fetch(sb + '/rest/v1/profiles?select=is_admin,is_broker,broker_suspended&id=eq.' + who.sub, H),
@@ -77,16 +81,17 @@ async function allowed(who, token, env, ctx, force) {
     ]);
     if (!pr.ok || !tr.ok) throw new Error('database ' + pr.status + ' ' + tr.status);
     const me = (await pr.json())[0] || {}, teams = await tr.json();
-    ok = !!(me.is_admin || (me.is_broker && !me.broker_suspended) || (!me.broker_suspended && teams.length));
+    isStaff = !!(me.is_admin || (me.is_broker && !me.broker_suspended));
+    ok = !!(isStaff || (!me.broker_suspended && teams.length));
   } catch (e) {
     // database unreachable: keep someone who was already let in, turn away anyone unknown
-    if (mem && mem.ok) { mem.until = now() + 60; return true; }
+    if (mem && mem.ok) { mem.until = now() + 60; return say(mem); }
     return null;
   }
-  const v = { ok, until: now() + RECHECK };
+  const v = { ok, staff: isStaff, until: now() + RECHECK };
   remember(access, who.sub, v);
   ctx.waitUntil(cache.put(ck, new Response(JSON.stringify(v), { headers: { 'cache-control': 'max-age=' + RECHECK } })));
-  return ok;
+  return say(v);
 }
 
 const cookieOf = req => { const m = (req.headers.get('cookie') || '').match(/(?:^|;\s*)__Host-sas_pass=([^;]+)/); return m ? m[1] : ''; };
@@ -139,6 +144,10 @@ export default {
       const last = p.slice(p.lastIndexOf('/') + 1), page = !last.includes('.') || /\.html$/.test(last);
       if (!page) return json({ error: who ? 'noaccess' : 'signin' }, who ? 403 : 401);
       return finish(await env.ASSETS.fetch(new Request(new URL('/__signin', url))), 'no-store');
+    }
+    let path = p; try { path = decodeURIComponent(p).replace(/\/+/g, '/'); } catch (e) { return json({ error: 'path' }, 400); }
+    if (STAFF.test(path) && !(await allowed(who, token, env, ctx, false, true))) {
+      return /^\/parcel-finder\/?(index(\.html)?)?$/i.test(path) ? Response.redirect(url.origin + '/', 302) : json({ error: 'noaccess' }, 403);
     }
     if (p.startsWith('/parcels/')) return parcel(req, env, ctx, url);
     const r = await env.ASSETS.fetch(req);

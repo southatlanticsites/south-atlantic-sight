@@ -331,21 +331,33 @@
           if (!q) continue;
           const sm = /^(\d{4})-(\d{2})$/.exec(q[9] || '');
           const a = { parno: q[0], ownname: q[1], siteadd: q[2], scity: q[3], mailadd: q[4], gisacres: q[5], parval: q[6], landval: q[7], improvval: q[8],
-            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county, dateLabel: m.dateLabel, transfdate: null };
-          return { a: a, rings: rings, built: m.built, source: m.source, c: c };
+            saledate: sm ? Date.UTC(+sm[1], +sm[2] - 1, 1) : null, saledatetx: sm ? '' : q[9], parusedesc: m.uses[q[10]], structyear: q[11], cntyname: m.county, dateLabel: m.dateLabel, transfdate: null,
+            price: q[12], pricedate: /^\d{4}-\d{2}$/.test(q[13] || '') ? Date.UTC(+q[13].slice(0, 4), +q[13].slice(5) - 1, 1) : null };
+          return { a: a, rings: rings, built: m.built, source: m.source, note: m.note, c: c };
         }
       }
       return null;
     }
-    // Six counties come straight from the county (Mike, 2026-12-23). Five have a live service, asked first on every click; the hosted copy is the
-    // fallback. Johnston only posts a download, so its hosted copy (rebuilt weekly from that download) is the county data.
+    // Most hosted counties come straight from the county (Mike, 2026-12-23; five more 2026-12-30). Those with a live service are asked first on every click; the hosted
+    // copy is the fallback. Brunswick's service has no tax values, so those come from the hosted copy. Sampson's own file is from 2025, so it is not asked live. Johnston only posts a download, so its hosted copy (rebuilt weekly from that download) is the county data.
     // Field names must match scripts/county_sources.py.
     const jn = (...v) => v.map(x => String(x == null ? '' : x).trim().replace(/\s+/g, ' ')).filter(Boolean).join(', ');
     const sp = (...v) => jn(...v).replace(/, /g, ' ');
     const okDate = v => { const t = typeof v === 'string' ? Date.parse(v.slice(0, 10)) : v; return typeof t === 'number' && isFinite(t) && t > -2.1e12 && t <= Date.now() + 864e5 ? t : null; };
     const semi = v => String(v || '').replace(/;\s*/g, '; ');
+    const usDate = v => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(v || '').trim()) || []; return m[3] ? okDate(Date.UTC(+m[3], +m[1] - 1, +m[2])) : null; };
+    const priced = (v, d) => +v >= 1000 && d ? { price: +v, pricedate: d } : {};       // under $1,000 is a family or legal transfer, not a sale
     const NHC = 'https://gis.nhcgov.com/server/rest/services/Layers/';
     const COUNTY_LIVE = {
+      cumberland: { u: 'https://gis.co.cumberland.nc.us/server/rest/services/Tax/Parcels/MapServer/0', m: p => { const k = okDate(p.PKG_SALE_DATE), l = okDate(p.LAND_SALE_DATE), land = +p.LAND_SALE_PRICE > 0 && l && !(+p.PKG_SALE_PRICE > 0 && k >= l);
+        return Object.assign({ parno: p.PIN || p.NAD83_PIN, ownname: semi(p.OWNER), siteadd: p.LOCATION_ADDR, mailadd: jn(p.ADDRESS, p.CITY, p.STATE, p.ZIP), gisacres: p.ACREAGE, parval: p.TOTAL_PROP_VALUE, landval: p.TOTAL_LAND_VALUE_ASSESSED,
+          improvval: p.TOTAL_BLDG_VALUE_ASSESSED, saledate: okDate(p.DEED_DATE), dateLabel: 'Last deed', parusedesc: p.LAND_CLASS, structyear: p.YEAR_BUILT }, land ? priced(p.LAND_SALE_PRICE, l) : priced(p.PKG_SALE_PRICE, k)); } },
+      pender: { u: 'https://gis.pendercountync.gov/arcgis/rest/services/Energov/MapServer/1', m: p => Object.assign({ parno: p.PIN, ownname: p.NAME, siteadd: p.PROPERTY_ADDRESS, mailadd: jn(p.ADDR, p.CITY, p.STATE, p.ZIP), gisacres: p.CALCACRES,
+        parval: p.TOTAL_VALUE, landval: p.LAND_VALUE, improvval: p.BUILDING_VALUE, saledate: okDate(p.DATE) }, priced(p.SALE_PRICE, okDate(p.DATE))) },
+      hoke: { u: 'https://maps.hokecounty.org/server/rest/services/Parcels/MapServer/0', m: p => ({ parno: p.TWN_PIN, ownname: jn(p.OWNER_NAME, p.OWNER_NA_1), siteadd: p.PHY_ADDRES, mailadd: jn(p.MAILING_AD, p.MAILING__1, p.CITY, p.STATE_OR_C, p.ZIP_CODE),
+        gisacres: p.CAL_ACRES, parval: p.COST_TOTAL, saledate: usDate(p.DEED_DATE2), dateLabel: 'Last deed' }) },
+      brunswick: { u: 'https://bcgis.brunswickcountync.gov/arcgis/rest/services/Layers/TaxParcels/MapServer/0', m: p => ({ parno: p.ParcelNumber, ownname: jn(p.Name1, p.Name2), siteadd: sp(String(p.HouseNumber || '').replace(/^0+/, ''), p.StreetDirection, p.StreetName, p.StreetType),
+        mailadd: jn(p.Address1, p.Address2, p.Address3, p.City, p.State, p.ZipCode), gisacres: p.CALCAC, saledate: usDate(p.DeedDate), dateLabel: 'Last deed', structyear: p.ActualYearBuilt }) },
       wake: { u: 'https://maps.wake.gov/arcgis/rest/services/Property/Parcels/MapServer/0', m: p => ({ parno: p.PIN_NUM, ownname: p.OWNER, siteadd: p.SITE_ADDRESS, scity: p.CITY_DECODE, mailadd: jn(p.ADDR1, p.ADDR2, p.ADDR3),
         gisacres: p.CALC_AREA, parval: p.TOTAL_VALUE_ASSD, landval: p.LAND_VAL, improvval: p.BLDG_VAL, saledate: okDate(p.SALE_DATE) || okDate(p.DEED_DATE), parusedesc: p.LAND_CLASS_DECODE, structyear: p.YEAR_BUILT }) },
       durham: { u: 'https://webgis2.durhamnc.gov/server/rest/services/PublicServices/Property/MapServer/4', m: p => ({ parno: p.PIN, ownname: semi(p.PROPERTY_OWNER), siteadd: p.LOCATION_ADDR, scity: p.PHYADDR_CITY,
@@ -384,6 +396,8 @@
       const id = v => String(v || '').replace(/-000$/, '');
       if (h && id(h.a.parno) === id(a.parno)) {        // what the county leaves out (land use, Forsyth's land/building split) comes from the hosted copy
         a.parusedesc = a.parusedesc || h.a.parusedesc; a.scity = a.scity || h.a.scity;
+        a.siteadd = a.siteadd || h.a.siteadd;
+        if (c.dir === 'brunswick') { a.parval = h.a.parval; a.landval = h.a.landval; a.improvval = h.a.improvval; }
         if (a.landval == null && a.improvval == null && Math.round(a.parval) === h.a.parval) { a.landval = h.a.landval; a.improvval = h.a.improvval; }
       }
       return { a: a, geom: f.geometry };
@@ -397,10 +411,10 @@
       const got = (await Promise.all(tryLive.map(c => countyAt(c, lat, lng, h).catch(() => null)))).find(Boolean);
       if (got) {
         if (seq === state.clickSeq) drawParcel(got.geom);
-        return [{ title: 'Parcel', html: parcelHtml(got.a) + '<p class="fineprint">Live from ' + esc(got.a.cntyname) + ' County\'s own parcel records. Not a survey.</p>' }];
+        return [{ title: 'Parcel', html: parcelHtml(got.a) + '<p class="fineprint">Live from ' + esc(got.a.cntyname) + ' County\'s own parcel records.' + (h && h.note ? ' ' + esc(h.note) : '') + ' Not a survey.</p>' }];
       }
       if (h) {
-        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">' + (h.source === 'county' ? 'From ' + esc(h.a.cntyname) + ' County\'s own parcel records, copied to this map on ' + esc(h.built) + '.' +
+        return [{ title: 'Parcel', html: parcelHtml(h.a) + '<p class="fineprint">' + (h.source === 'county' ? (h.a.cntyname === 'Sampson' ? 'Parcel lines and owners come from NC OneMap' : 'From ' + esc(h.a.cntyname) + ' County\'s own parcel records') + ', copied to this map on ' + esc(h.built) + '.' + (h.note ? ' ' + esc(h.note) : '') +
           (tryLive.length ? ' The county\'s live service did not answer just now.' : '') : 'Parcel lines and details come from NC OneMap, copied to this map on ' + esc(h.built) + '. Counties send updates to the state about quarterly, so recent sales and lot splits can lag.') + ' Not a survey.</p>' }];
       }
       try {
@@ -798,6 +812,7 @@
     add('Land value', a.landval ? money(a.landval) : null);
     add('Building value', a.improvval ? money(a.improvval) : null);
     add(a.dateLabel || 'Last sale', a.saledate ? new Date(a.saledate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) : esc(a.saledatetx || ''));
+    add('Last recorded price', a.price ? money(a.price) + (a.pricedate ? ' (' + new Date(a.pricedate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' }) + ')' : '') : null);
     add('Land use', esc(a.parusedesc || ''));
     add('Year built', a.structyear ? String(a.structyear) : null);
     add('Owner mailing', esc(mail));
