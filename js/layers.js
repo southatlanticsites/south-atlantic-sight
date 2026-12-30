@@ -69,6 +69,8 @@
       note: 'US Fish and Wildlife mapped wetlands. Indicative only; a delineation is needed for any site.',
       identify: [{ layer: 0, title: 'Mapped wetland', tol: 1 }] },
 
+    { id: 'tanks', group: 'Environment', name: 'Storage tanks and contamination', type: 'custom', swatch: 'dot:#DC2626', minZoom: 12,
+      note: 'State records from NC DEQ, Division of Waste Management: underground tank leaks and other spills, gas stations and other sites with registered tanks, former tank sites, dry cleaners, hazardous sites, old landfills and brownfields. Our copy refreshes weekly. Click a spot for every record within 500 feet. Dots can be off by a parcel or more, some former tank sites have no location in the state\'s list, and a spot with no dots is not proof of clean ground. A screening view that does not replace a Phase I environmental report.' },
     { id: 'hydro', group: 'Environment', name: 'Streams, ponds and lakes', type: 'grid', render: 'hydro', grid: 'data/hydro', swatch: 'line:#2563EB', minZoom: 12, reach: 0.01,
       note: 'Statewide USGS National Hydrography Dataset, high resolution (the last USGS release, 2023). Solid lines are perennial streams, dashed are intermittent, dotted are ephemeral; ponds, lakes, rivers and swamps are shaded. Click a spot for the nearest stream or water body, its name and the distance.' },
     { id: 'contours', group: 'Environment', name: 'Topography (contours and ground elevation)', type: 'image', png: true, swatch: 'line:#1F2937', minZoom: 13, opacity: 0.6, z: 8, elev: true,

@@ -1132,6 +1132,108 @@
     refresh() {}
   };
 
+  // ------------------------------------------------------------------ storage tanks and contamination (NC DEQ lists, our weekly copy: scripts/build_tanks.py)
+  // Drawn bottom to top in this order, so open cases are never hidden by a former tank site.
+  const TANK = {
+    f: { n: 'Former tank site (tanks closed or removed)', c: '#93C5FD', s: 3.5 },
+    a: { n: 'Tanks in use (gas stations and others)', c: '#2563EB', s: 4 },
+    c: { n: 'Leak or spill, case closed', c: '#A8A29E', s: 4 },
+    b: { n: 'Brownfields program', c: '#16A34A', s: 5 },
+    l: { n: 'Old landfill or dump', c: '#78350F', s: 5.5 },
+    d: { n: 'Dry cleaner contamination', c: '#7C3AED', s: 5 },
+    h: { n: 'Hazardous site (state or federal list)', c: '#111827', s: 5.5 },
+    r: { n: 'Leak or spill, closed with land use limits', c: '#F59E0B', s: 5 },
+    o: { n: 'Leak or spill, case open', c: '#DC2626', s: 5.5 }
+  };
+  const TANK_ORDER = 'facbldhro', tankRank = r => TANK_ORDER.indexOf(r[2] === 's' ? 'h' : r[2]);
+  const tanks = { meta: null, cache: {}, off: new Set(['home']), mt: null };
+  const tankMeta = () => tanks.meta || (tanks.meta = fetch('data/tanks/meta.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(m => { m.has = new Set(m.cells); return m; }).catch(e => { tanks.meta = null; throw e; }));
+  const tankCell = k => tanks.cache[k] || (tanks.cache[k] = fetch('data/tanks/' + k + '.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(a => a.sort((x, y) => tankRank(x) - tankRank(y))).catch(e => { delete tanks.cache[k]; throw e; }));
+  async function tanksIn(w, s, e, n) {
+    const m = await tankMeta(), c = m.cell, keys = [];
+    for (let i = Math.floor(w / c); i <= Math.floor(e / c); i++) for (let j = Math.floor(s / c); j <= Math.floor(n / c); j++) if (m.has.has(i + '_' + j)) keys.push(i + '_' + j);
+    const sets = await Promise.all(keys.map(tankCell));
+    return [].concat.apply([], sets).filter(r => r[1] >= w * 1e5 && r[1] <= e * 1e5 && r[0] >= s * 1e5 && r[0] <= n * 1e5).sort((a, b) => tankRank(a) - tankRank(b));
+  }
+  function tankTiles() {
+    function T() { this.tileSize = new google.maps.Size(256, 256); }
+    T.prototype.getTile = function (coord, z, doc) {
+      const cv = doc.createElement('canvas'), k = Math.min(2, Math.ceil(window.devicePixelRatio || 1)), n = Math.pow(2, z), x = ((coord.x % n) + n) % n, y = coord.y;
+      cv.width = cv.height = 256 * k; cv.style.width = cv.style.height = '256px';
+      if (z < byId.tanks.minZoom) return cv;
+      const lngOf = v => v / n * 360 - 180, latOf = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI, pad = 8 / 256;
+      tanksIn(lngOf(x - pad), latOf(y + 1 + pad), lngOf(x + 1 + pad), latOf(y - pad)).then(rows => {
+        const ctx = cv.getContext('2d'), grow = z >= 16 ? 1.5 : z >= 14 ? 1.2 : 0.8;
+        ctx.scale(k, k); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2;
+        rows.forEach(r => {
+          const kind = r[2] === 's' ? 'h' : r[2];
+          if (tanks.off.has(kind) || ((r[12] & 1) && tanks.off.has('home'))) return;
+          const p = worldPx(r[0] / 1e5, r[1] / 1e5);
+          ctx.beginPath(); ctx.arc(p[0] * n - x * 256, p[1] * n - y * 256, TANK[kind].s * grow, 0, 7); ctx.fillStyle = TANK[kind].c; ctx.fill(); ctx.stroke();
+        });
+        if (on.has('tanks') && tanks.bad) { tanks.bad = false; rowState('tanks', ''); }
+      }).catch(() => { tanks.bad = true; if (on.has('tanks')) rowState('tanks', 'Some records did not load. Turn the layer off and on to try again.', 'warn'); });
+      return cv;
+    };
+    T.prototype.releaseTile = function () {};
+    return new T();
+  }
+  function tankDraw(show) {
+    const list = map.overlayMapTypes, i = tanks.mt ? list.getArray().indexOf(tanks.mt) : -1;
+    if (i >= 0) list.removeAt(i);
+    tanks.mt = null;
+    if (show) { tanks.mt = tankTiles(); list.push(tanks.mt); }
+  }
+  const tankMonth = v => v ? new Date(+v.slice(0, 4), +v.slice(5) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
+  const tankDocs = id => 'https://edocs.deq.nc.gov/WasteManagement/Search.aspx?dbid=0&searchcommand=' + encodeURIComponent('{[WM]:[Program_ID]="*' + id + '*"}');
+  function tankRow(r) {
+    const k = r[2] === 's' ? 'h' : r[2], leak = 'orc'.indexOf(r[2]) >= 0, bits = [];
+    const what = r[2] === 's' ? 'Federal Superfund program' + (r[7] ? ' (' + (r[7] === 'NPL' ? 'National Priorities List' : r[7]) + ')' : '') : r[2] === 'h' ? 'State inactive hazardous sites list' : TANK[k].n;
+    if (leak) {
+      if (r[9]) bits.push('reported ' + tankMonth(r[9]));
+      if (r[10]) bits.push('closed ' + tankMonth(r[10]));
+      if (r[8]) bits.push('state risk rating: ' + r[8].toLowerCase());
+    } else if (r[7] && r[2] !== 's') bits.push('status: ' + r[7].toLowerCase());
+    if (r[13]) bits.push(r[13] + (r[13] === 1 ? ' tank' : ' tanks') + ' on record');
+    if (r[11]) bits.push('<b>land use limits' + (r[11] === 'On record' ? ' on record' : ' recorded for ' + esc(r[11].toLowerCase())) + '</b>');
+    if (r[12] & 4) bits.push('placed from its street address');
+    if (r[12] & 2) bits.push('from the state\'s March 2026 list');
+    const where = [r[4], r[5]].filter(Boolean).join(', ');
+    return '<div style="display:flex;gap:7px;margin:9px 0"><i style="flex:none;width:11px;height:11px;margin-top:4px;border-radius:50%;box-shadow:0 0 0 1px rgba(255,255,255,.55);background:' + TANK[k].c + '"></i><div><b>' +
+      esc(r[3] || (r[12] & 1 ? 'Home or heating oil tank' : where || 'Unnamed site')) + '</b> <span class="fineprint">' + num(Math.round(r.ft / 10) * 10) + ' ft</span><br>' + esc(what) + (bits.length ? '; ' + bits.join('; ') : '') +
+      '<div class="fineprint" style="margin:0">' + (r[3] || r[12] & 1 ? esc(where) : '') + (r[6] ? ((r[3] || r[12] & 1) && where ? ' &middot; ' : '') + ('afdb'.indexOf(r[2]) >= 0 ? (r[2] === 'a' || r[2] === 'f' ? 'Facility ' : 'State ID ') + esc(r[6]) : '<a href="' + esc(tankDocs(r[6])) + '" target="_blank" rel="noopener">State file ' + esc(r[6]) + '</a>') : '') + '</div></div></div>';
+  }
+  async function tanksNear(lat, lng) {
+    const fp = 364567, fx = fp * Math.cos(lat * Math.PI / 180), wide = 1320;
+    const px = 16 * 156543.034 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 3.28084, reach = Math.max(500, Math.min(wide, px));   // zoomed out, a dot is wider than 500 ft
+    const all = (await tanksIn(lng - wide / fx, lat - wide / fp, lng + wide / fx, lat + wide / fp)).map(r => Object.assign(r.slice(), { ft: Math.hypot((r[1] / 1e5 - lng) * fx, (r[0] / 1e5 - lat) * fp) })).filter(r => r.ft <= wide);
+    const near = all.filter(r => r.ft <= reach).sort((a, b) => a.ft - b.ft), open = all.filter(r => r[2] === 'o' && !(r[12] & 1)).length, MAX = 8, m = await tankMeta();
+    // open cases and land use limits first in the list when there is more than fits
+    const first = near.length > MAX ? near.filter(r => 'orhsdl'.indexOf(r[2]) >= 0).concat(near.filter(r => 'orhsdl'.indexOf(r[2]) < 0)) : near, rest = first.slice(MAX);
+    const span = num(Math.round(reach / 10) * 10) + ' feet';
+    return [{ title: 'Storage tanks and contamination', html:
+      '<p class="sublead">' + (near.length ? near.length + (near.length === 1 ? ' state record' : ' state records') + ' within ' + span : 'No state records within ' + span) + '. ' +
+        (open ? open + ' open non-residential ' + (open === 1 ? 'leak or spill case' : 'leak or spill cases') : 'No open non-residential leak or spill cases') + ' within a quarter mile.</p>' +
+      first.slice(0, MAX).map(tankRow).join('') + (rest.length ? '<details><summary>' + rest.length + ' more</summary>' + rest.map(tankRow).join('') + '</details>' : '') +
+      '<p class="fineprint">NC DEQ lists, copied ' + new Date(m.built + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + '. Locations are approximate, so match the address. A closed case can still leave contamination in the ground, and no record is not proof of a clean site. Get a Phase I environmental report before relying on this.</p>' }];
+  }
+  H.tanks = {
+    show() {
+      const box = rowEls.tanks.querySelector('.extra');
+      box.hidden = false;
+      if (!box.innerHTML) {
+        box.innerHTML = '<div class="sub">' + TANK_ORDER.split('').reverse().concat('home').map(k => '<label><input type="checkbox" value="' + k + '"' + (tanks.off.has(k) ? '' : ' checked') + '>' +
+          (k === 'home' ? '' : '<span class="sw dot" style="background:' + TANK[k].c + ';margin:0"></span>') + (k === 'home' ? 'Include home heating oil tanks' : TANK[k].n) + '</label>').join('') + '</div>';
+        box.querySelectorAll('input').forEach(i => i.addEventListener('change', () => { i.checked ? tanks.off.delete(i.value) : tanks.off.add(i.value); tankDraw(on.has('tanks')); }));
+      }
+      tankMeta().catch(() => rowState('tanks', 'This layer could not be loaded.', 'warn'));
+      tankDraw(true);
+    },
+    hide() { tankDraw(false); rowEls.tanks.querySelector('.extra').hidden = true; },
+    refresh() {},
+    identify: (lat, lng) => [{ local: () => tanksNear(lat, lng) }]
+  };
+
   // ------------------------------------------------------------------ planned schools / fire stations
   const planned = { items: null, markers: [] };
   H.planned = {
@@ -1575,6 +1677,7 @@
     if (on.has('aadt-roads')) parts.push('<h4>Traffic volume <span style="font-weight:400">(vehicles a day)</span></h4>' + '<div style="display:flex;width:242px;max-width:100%">' + VOLUME.map((c, i) => '<div title="' + num(i * VOLUME_STEP) + (i < VOLUME.length - 1 ? ' to ' + num((i + 1) * VOLUME_STEP - 1) : ' or more') + '" style="flex:1;min-width:0;font-size:10px;white-space:nowrap"><div style="height:12px;background:' + c + '"></div>' + (i % 2 ? '' : i * VOLUME_STEP / 1000 + (i ? 'k' : '') + (i === VOLUME.length - 1 ? '+' : '')) + '</div>').join('') + '</div><p>Each color is a 5,000 step. NCDOT, 2025. Smaller roads appear as you zoom in.</p>');
     if (on.has('sewer')) parts.push('<h4>Sewer lines</h4><div class="row"><i style="background:#15803D;height:3px"></i>Gravity sewer</div><div class="row"><i style="background:#C2410C;height:3px"></i>Force main</div><div class="row"><i style="background:rgba(34,197,94,.25);border:1px solid #15803D"></i>Sewer service agreement area (Fayetteville and Cumberland County, 2020)</div><p>Thicker lines are larger pipes. Zoom 14+ to see them.</p>');
     if (on.has('water')) parts.push('<h4>Water lines</h4><div class="row"><i style="background:#2563EB;height:3px"></i>Public water main</div><div class="row"><i class="dot" style="background:#2563EB"></i>Fire hydrant (where mains are not published)</div><p>Thicker lines are larger mains. Zoom 14+ for mains, 15+ for hydrants.</p>');
+    if (on.has('tanks')) parts.push('<h4>Storage tanks and contamination</h4>' + TANK_ORDER.split('').reverse().map(k => '<div class="row"><i class="dot" style="background:' + TANK[k].c + '"></i>' + TANK[k].n + '</div>').join('') + '<p>NC DEQ records. Zoom 12+ to see them; click for details.</p>');
     const own = LAYERS.filter(l => l.legend && on.has(l.id)).map(l => l.legend);  // layers an add-on brings with their own legend
     if (own.length) parts.unshift(own.join('<div style="height:8px"></div>'));
     box.hidden = !parts.length;

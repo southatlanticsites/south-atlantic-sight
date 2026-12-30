@@ -7,8 +7,10 @@ kind   o open leak or spill, r closed with a land use restriction, c closed, d d
        l old landfill, b brownfields program, a facility with tanks in use, f facility whose tanks are closed
 flags  1 = home or other non-commercial tank (mostly heating oil). The state's list often names the homeowner, so the name is left out.
        2 = only in the state's older (March 2026) leak list, not in the current one
+       4 = the state gives no map location; placed from its street address with the Census Bureau geocoder (same ZIP code only).
+           Answers are kept in data/tanks/placed.json so each week only new addresses are asked.
 """
-import collections, concurrent.futures as cf, datetime, json, math, os, re, shutil, sys, time, urllib.parse, urllib.request
+import collections, concurrent.futures as cf, csv, datetime, io, json, math, os, re, shutil, sys, time, urllib.parse, urllib.request
 
 ROOT = 'https://services2.arcgis.com/kCu40SDxsCGcuUWO/ArcGIS/rest/services/'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'tanks')
@@ -45,7 +47,35 @@ def nice(v):
     v = t(v)
     if v != v.upper(): return v
     keep = {'NC', 'US', 'SR', 'LLC', 'INC', 'II', 'III', 'IV', 'NE', 'NW', 'SE', 'SW', 'N', 'S', 'E', 'W', 'BP', 'UPS', 'USPS', 'DOT', 'NCDOT', 'UNC', 'CVS', 'ABC', 'EMS', 'VFD', 'CP&L', 'AT&T'}
-    return ' '.join(w if w.strip('.,()') in keep or re.search(r'\d', w) and not re.fullmatch(r'\d+(ST|ND|RD|TH)', w) else '-'.join(x.capitalize() for x in w.split('-')) for w in v.split())
+    up = lambda s: re.sub(r'(?<=[./&(])[a-z]', lambda m: m[0].upper(), s)
+    return ' '.join(w if w.strip('.,()') in keep or re.search(r'\d', w) and not re.fullmatch(r'\d+(ST|ND|RD|TH)\.?,?', w) else up('-'.join(x[:1].upper() + x[1:].lower() if x[:1].isalpha() else x[:2].upper() + x[2:].lower() if not x[:1].isdigit() else x.lower() for x in w.split('-'))) for w in v.split())
+
+
+def place(asks, known):
+    """street, city, ZIP -> [lat, lng] or None, for addresses not asked before"""
+    todo = sorted(set(asks) - set(known))
+    for k in range(0, len(todo), 2500):
+        part = todo[k:k + 2500]; buf = io.StringIO(); w = csv.writer(buf)
+        for i, a in enumerate(part): st, city, z = a.split('|'); w.writerow([i, st, city, 'NC', z])
+        b = 'sightboundary7d1'; body = (f'--{b}\r\nContent-Disposition: form-data; name="benchmark"\r\n\r\nPublic_AR_Current\r\n--{b}\r\nContent-Disposition: form-data; name="addressFile"; filename="a.csv"\r\n'
+                                        f'Content-Type: text/csv\r\n\r\n{buf.getvalue()}\r\n--{b}--\r\n').encode()
+        for t_ in range(4):
+            try:
+                txt = urllib.request.urlopen(urllib.request.Request('https://geocoding.geo.census.gov/geocoder/locations/addressbatch', body, {'Content-Type': 'multipart/form-data; boundary=' + b}), timeout=600).read().decode('utf-8', 'replace')
+                got = {int(r[0]): r for r in csv.reader(io.StringIO(txt)) if r and r[0].isdigit()}
+                if len(got) < len(part) * 0.95: raise RuntimeError(f'{len(got)} answers for {len(part)} addresses')
+                break
+            except Exception as e:
+                print('geocoder:', e, flush=True); got = None; time.sleep(20 * (t_ + 1))
+        if got is None: continue            # ask again next week
+        for i, a in enumerate(part):
+            r = got.get(i); known[a] = None
+            if r and len(r) > 5 and r[2] == 'Match' and r[4].strip()[-5:] == a.split('|')[2]:
+                x, y = map(float, r[5].split(',')); known[a] = [round(y, 5), round(x, 5)]
+        print('geocoder', k + len(part), 'of', len(todo), flush=True)
+    return known
+
+
 ym = lambda ms: datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime('%Y-%m') if isinstance(ms, (int, float)) and 0 < ms < time.time() * 1000 + 864e5 else ''
 RISK = {'H': 'High', 'I': 'Intermediate', 'L': 'Low'}
 HOME = re.compile(r'\b(RESIDENCE|RESIDENTIAL|RES\.?$|HOME ?OWNER|HEATING OIL)\b', re.I)
@@ -54,13 +84,17 @@ HOME = re.compile(r'\b(RESIDENCE|RESIDENTIAL|RES\.?$|HOME ?OWNER|HEATING OIL)\b'
 def main():
     src = {}; asof = {}
     for n in LEAST: src[n], asof[n] = pull(n)
-    rows, skipped = [], collections.Counter()
+    rows, skipped, wait = [], collections.Counter(), []
 
-    def add(f, lat, lng, kind, name, addr, city, sid, status='', risk='', rep='', closed='', lur='', flags=0, tanks=0):
+    def add(f, lat, lng, kind, name, addr, city, sid, status='', risk='', rep='', closed='', lur='', flags=0, tanks=0, zp=''):
         g = f.get('geometry') or {}; x, y = g.get('x'), g.get('y')
         if not isinstance(x, (int, float)) or not isinstance(y, (int, float)) or not (-84.5 < x < -75.3 and 33.7 < y < 36.7): x, y = lng, lat
-        if not isinstance(x, (int, float)) or not isinstance(y, (int, float)) or not (-84.5 < x < -75.3 and 33.7 < y < 36.7): skipped[kind] += 1; return
-        rows.append([round(y * 1e5), round(x * 1e5), kind, '' if flags & 1 else nice(name), nice(addr), nice(city), t(sid), t(status), risk, rep, closed, lur, flags, tanks])
+        if not isinstance(x, (int, float)) or not isinstance(y, (int, float)) or not (-84.5 < x < -75.3 and 33.7 < y < 36.7): x = None
+        row = [x is not None and round(y * 1e5), x is not None and round(x * 1e5), kind, '' if flags & 1 else nice(name), nice(addr), nice(city), t(sid), t(status), risk, rep, closed, lur, flags, tanks]
+        if x is not None: rows.append(row); return
+        st, z = t(addr).upper().replace('|', ' '), t(zp)[:5]
+        if re.match(r'\d+ +\S', st) and len(z) == 5: wait.append((st + '|' + t(city).upper().replace('|', ' ') + '|' + z, row))
+        else: skipped[kind] += 1
 
     def leak(f, a, sid, name, city, comm, use, closed, status, risk, lur, gone, rep, extra=0):
         if status == 'Cancelled': return
@@ -95,17 +129,24 @@ def main():
         a = f['attributes']; add(f, None, None, 'b', a['BF_Name'], a['Address'], a['City'], a['BF_Number'])
     for n, k in (('UST_Active_Facilities_Public', 'a'), ('UST_Closed_Facilities', 'f')):
         for f in src[n]:
-            a = f['attributes']; add(f, a['FACILLATDEC'], a['FACILLONGDEC'], k, a['FACILNAME'], a['FACILADDRESS'], a['FACILCITY'], a['FACILID'], tanks=sum(int(a[c] or 0) for c in ('NUMREGTANKS', 'NUMNONREGTANKS', 'NUMNONREGNONCOMTANKS')), flags=1 if HOME.search(t(a['FACILNAME'])) else 0)
+            a = f['attributes']; add(f, a['FACILLATDEC'], a['FACILLONGDEC'], k, a['FACILNAME'], a['FACILADDRESS'], a['FACILCITY'], a['FACILID'], zp=a['FACILZIP'], tanks=sum(int(a[c] or 0) for c in ('NUMREGTANKS', 'NUMNONREGTANKS', 'NUMNONREGNONCOMTANKS')), flags=1 if HOME.search(t(a['FACILNAME'])) else 0)
+    try: known = json.load(open(os.path.join(OUT, 'placed.json')))
+    except Exception: known = {}
+    place([k for k, _ in wait], known); placed = 0
+    for k, r in wait:
+        if known.get(k): r[0], r[1] = round(known[k][0] * 1e5), round(known[k][1] * 1e5); r[12] |= 4; rows.append(r); placed += 1
+        else: skipped[r[2]] += 1
     cells = collections.defaultdict(list)
     for r in rows: cells[f'{math.floor(r[1] / 1e5 / CELL)}_{math.floor(r[0] / 1e5 / CELL)}'].append(r)
     tmp = OUT + '.new'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp); size = 0
     for k, v in cells.items():
         s = json.dumps(sorted(v, key=str), separators=(',', ':'), ensure_ascii=False); size += len(s); open(os.path.join(tmp, k + '.json'), 'w').write(s)
+    json.dump(known, open(os.path.join(tmp, 'placed.json'), 'w'), separators=(',', ':'))
     kinds = collections.Counter(r[2] for r in rows)
-    json.dump({'cell': CELL, 'cells': sorted(cells), 'built': datetime.date.today().isoformat(), 'asOf': asof, 'counts': kinds, 'homes': sum(r[12] & 1 for r in rows), 'fromOlderList': old, 'noLocation': dict(skipped)},
+    json.dump({'cell': CELL, 'cells': sorted(cells), 'built': datetime.date.today().isoformat(), 'asOf': asof, 'counts': kinds, 'homes': sum(r[12] & 1 for r in rows), 'fromOlderList': old, 'placedByAddress': placed, 'noLocation': dict(skipped)},
               open(os.path.join(tmp, 'meta.json'), 'w'), separators=(',', ':'))
     shutil.rmtree(OUT, ignore_errors=True); os.rename(tmp, OUT)
-    print(len(rows), 'sites,', len(cells), 'cells,', round(size / 1e6, 1), 'MB;', dict(kinds), 'homes', sum(r[12] & 1 for r in rows), 'older list', old, 'no usable location', dict(skipped), 'as of', asof)
+    print(len(rows), 'sites,', len(cells), 'cells,', round(size / 1e6, 1), 'MB;', dict(kinds), 'homes', sum(r[12] & 1 for r in rows), 'older list', old, 'placed by address', placed, 'no usable location', dict(skipped), 'as of', asof)
 
 
 if __name__ == '__main__': main()
