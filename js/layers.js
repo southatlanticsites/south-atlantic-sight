@@ -100,10 +100,11 @@
       note: 'New facilities from school board and city capital plans.' },
 
     // ---------- Utilities
-    { id: 'transmission', group: 'Utilities', name: 'Electric transmission lines', type: 'features', swatch: 'line:#7C2D12', minZoom: 10,
-      url: 'https://services1.arcgis.com/Hp6G80Pky0om7QvQ/arcgis/rest/services/Electric_Power_Transmission_Lines/FeatureServer/0',
-      kind: 'line', style: { stroke: '#7C2D12', weight: 2 }, title: 'Transmission line', pick: [['OWNER', 'Owner'], ['VOLTAGE', 'Voltage (kV)'], ['VOLT_CLASS', 'Voltage class'], ['TYPE', 'Type'], ['STATUS', 'Status'], ['SUB_1', 'From substation'], ['SUB_2', 'To substation']],
-      note: 'Federal HIFLD transmission lines. Positions are approximate.' },
+    { id: 'duke-easements', group: 'Utilities', name: 'Power and gas transmission easements (Duke Energy)', type: 'features', swatch: '#DC2626', minZoom: 13,
+      url: 'https://services3.arcgis.com/oX5r75R7mapdoI2F/arcgis/rest/services/DukeTransmission/FeatureServer/0',
+      kind: 'polygon', max: 2000, detail: 4000, style: { fill: '#DC2626', stroke: '#B91C1C' }, by: { field: 'Service', styles: { Gas: { fill: '#EAB308', stroke: '#A16207' } } }, spot: 'easement',
+      legend: '<h4>Duke Energy transmission easements</h4><div class="row"><i style="background:rgba(220,38,38,.3);border:1px solid #B91C1C"></i>Electric</div><div class="row"><i style="background:rgba(234,179,8,.35);border:1px solid #A16207"></i>Natural gas (Piedmont)</div><p>Zoom 13+ to see them.</p>',
+      note: 'Easements Duke Energy and Piedmont Natural Gas hold for large power lines and gas pipelines in North Carolina, published by Duke Energy and updated about monthly. Click a spot for the type and, where Duke lists it, the deed book and page. It leaves out neighborhood lines, other utilities (Dominion, co-ops, cities) and some Duke lines, so a blank spot does not mean there is no easement. For general information only: confirm with a survey and title work, and call 811 before digging.' },
     { id: 'water', group: 'Utilities', name: 'Water lines', type: 'custom', swatch: 'line:#2563EB', minZoom: 11,
       note: 'Public water mains from about 90 utilities in 60 counties, plus fire hydrants from 32 cities and counties where mains are not published (a public hydrant sits on a public main). Mains show from zoom 14, hydrants from 15; thicker lines are larger mains. Click any spot for the nearest public main, its size and distance, and which water system serves the area. Raleigh Water, Charlotte Water, Durham, Winston-Salem, High Point, Wilmington (CFPUA) and Greenville do not publish their mains; most of those show hydrants instead. Some small-town maps are older copies kept by the county and say so.' },
     { id: 'sewer', group: 'Utilities', name: 'Sewer lines', type: 'custom', swatch: 'line:#15803D', minZoom: 11,

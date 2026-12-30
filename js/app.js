@@ -451,6 +451,13 @@
     let visible = false, seq = 0;
     if (def.kind === 'polygon') data.setStyle({ fillColor: def.style.fill, fillOpacity: 0.22, strokeColor: def.style.stroke, strokeWeight: 1.5 });
     if (def.kind === 'line') data.setStyle({ strokeColor: def.style.stroke, strokeWeight: def.style.weight || 2, strokeOpacity: 0.9 });
+    if (def.by) {   // color by one attribute, e.g. voltage
+      const poly = def.kind === 'polygon';
+      data.setStyle(f => {
+        const c = Object.assign({}, def.style, def.by.styles[f.getProperty(def.by.field)]);
+        return poly ? { fillColor: c.fill, fillOpacity: 0.28, strokeColor: c.stroke, strokeWeight: 1.5, clickable: !def.spot } : { strokeColor: c.stroke, strokeWeight: c.weight || 2, strokeOpacity: 0.9, clickable: !def.spot };
+      });
+    }
     data.addListener('click', e => {
       const props = {};
       e.feature.forEachProperty((v, k) => { props[k] = v; });
@@ -463,8 +470,8 @@
       if (!b) return;
       const my = ++seq, sw = b.getSouthWest(), ne = b.getNorthEast();
       const p = { where: def.where || '1=1', geometry: [sw.lng(), sw.lat(), ne.lng(), ne.lat()].join(','), geometryType: 'esriGeometryEnvelope',
-        inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', outSR: 4326, f: 'geojson', resultRecordCount: 1000 };
-      p.maxAllowableOffset = (ne.lng() - sw.lng()) / 1500;
+        inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', outSR: 4326, f: 'geojson', resultRecordCount: def.max || 1000 };
+      p.maxAllowableOffset = (ne.lng() - sw.lng()) / (def.detail || 1500);
       try {
         const r = await fetch(def.url + '/query?' + qs(p));
         const gj = await r.json();
@@ -472,12 +479,32 @@
         if (gj.error) throw new Error(gj.error.message);
         data.forEach(f => data.remove(f));
         data.addGeoJson(gj);
-        rowState(def.id, (gj.features || []).length >= 1000 ? 'Showing the first 1,000 here; zoom in for all.' : '', 'hint');
+        rowState(def.id, (gj.features || []).length >= (def.max || 1000) ? 'Showing the first ' + num(def.max || 1000) + ' here; zoom in for all.' : '', 'hint');
       } catch (e) {
         if (my === seq) rowState(def.id, 'The source for this layer is not responding right now.', 'warn');
       }
     }
-    return { show() { visible = true; data.setMap(map); refresh(); }, hide() { visible = false; seq++; data.setMap(null); }, refresh: refresh };
+    const layer = { show() { visible = true; data.setMap(map); refresh(); }, hide() { visible = false; seq++; data.setMap(null); }, refresh: refresh };
+    if (def.spot === 'easement') layer.identify = (lat, lng) => [{ local: () => easementsAt(def, lat, lng) }];
+    return layer;
+  }
+  // Transmission easements at a clicked spot: every recorded one there, or whether one is close by.
+  async function easementsAt(def, lat, lng) {
+    const box = ft => { const y = ft / 364567, x = y / Math.cos(lat * Math.PI / 180); return [lng - x, lat - y, lng + x, lat + y].join(','); };  // Duke's server refuses distance searches
+    const ask = ft => arc(def.url + '/query', Object.assign({ geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects',
+      outFields: 'County,DeedPlatBook,PageNumber,InstrumentNumber,Service', returnGeometry: false, resultRecordCount: 50 }, ft ? { geometry: box(ft), geometryType: 'esriGeometryEnvelope' } : {})).then(d => (d.features || []).map(f => f.attributes));
+    const foot = '<p class="fineprint">From Duke Energy, for general information only. Confirm with a survey and title work.</p>';
+    const kinds = l => Array.from(new Set(l.map(a => a.Service === 'Gas' ? 'natural gas' : 'electric'))).join(' and ');
+    const here = await ask(0);
+    if (!here.length) {
+      const near = await ask(300);
+      return [{ title: 'Transmission easement', html: '<p>' + (near.length ? 'None mapped at this exact spot, but there is ' + (/^electric/.test(kinds(near)) ? 'an ' : 'a ') + kinds(near) + ' transmission easement within about 300 feet.' : 'No Duke Energy transmission easement mapped within about 300 feet.') + '</p>' + foot }];
+    }
+    const deeds = Array.from(new Set(here.map(a => {
+      const ref = [a.DeedPlatBook ? 'Book ' + a.DeedPlatBook + (a.PageNumber ? ', page ' + a.PageNumber : '') : '', a.InstrumentNumber ? 'Instrument ' + a.InstrumentNumber : ''].filter(Boolean).join(', ');
+      return ref ? ref + (a.County ? ' (' + a.County.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) + ' County)' : '') : '';
+    }).filter(Boolean)));
+    return [{ title: 'Transmission easement', html: '<dl><dt>Type</dt><dd>' + esc(label(kinds(here))) + '</dd><dt>Recorded at</dt><dd>' + (deeds.length ? deeds.slice(0, 8).map(esc).join('<br>') : 'Not listed by Duke') + '</dd></dl>' + foot }];
   }
 
   // ------------------------------------------------------------------ local line layers (county downloads cut into grid cells)

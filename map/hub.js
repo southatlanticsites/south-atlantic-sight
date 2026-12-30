@@ -25,6 +25,7 @@ window.SIGHT_BEFORE_APP = async function (S) {
     const r = await sb.from('team_files').select('key, body').like('key', '%/territory');
     if (!r.error) files = r.data || [];
   } catch (e) { console.error('territory', e); }
+  if (window.SIGHT_BROKER_LAYERS) { try { window.SIGHT_BROKER_LAYERS(S); } catch (e) { console.error('broker layers', e); } }
   if (window.SIGHT_VAULT) { try { await window.SIGHT_VAULT(S); } catch (e) { console.error('vault', e); } }
   if (!files.length) return;
 
