@@ -9,7 +9,7 @@ on:
         description: "What to rebuild"
         type: choice
         default: brands
-        options: [brands, demographics, places, johnston-zoning, all]
+        options: [brands, demographics, places, johnston-zoning, tanks, all]
 
 permissions:
   contents: write
@@ -39,6 +39,9 @@ jobs:
           python3 scripts/build_arcgis_zoning.py || echo "Greensboro zoning refresh failed; keeping last week's copy"
           python3 scripts/build_johnston_water.py || echo "Johnston water refresh failed; keeping last week's copy"
           python3 scripts/build_greensboro_utilities.py || echo "Greensboro water and sewer refresh failed; keeping last week's copy"
+      - name: Storage tanks and contamination (weekly)
+        if: github.event.schedule == '43 9 * * 1' || inputs.what == 'tanks' || inputs.what == 'all'
+        run: python3 -u scripts/build_tanks.py || echo "State tank and cleanup lists failed; keeping last week's copy"
       - name: Demographics
         if: inputs.what == 'demographics' || inputs.what == 'all'
         run: |
