@@ -8,13 +8,14 @@ window.SIGHT_BROKER_LAYERS = function (S) {
   const row = (k, name) => '<div class="row"><i style="background:' + V[k][0] + ';height:' + Math.round(V[k][1] + 1) + 'px"></i>' + name + '</div>';
   const LINES = 'https://services1.arcgis.com/Hp6G80Pky0om7QvQ/arcgis/rest/services/Electric_Power_Transmission_Lines/FeatureServer/0';
   const G = 'Brokers only';
+  const wrap = h => '<div style="display:flex;flex-wrap:wrap;gap:0 12px;max-width:250px">' + h + '</div>';  // short legends: three of these layers are often on together
   window.SIGHT_GROUPS.unshift(G);
   window.SIGHT_LAYERS.unshift({
     id: 'transmission', group: G, name: 'Electric transmission lines by voltage', type: 'features', swatch: 'line:#2563EB', minZoom: 10, max: 2000,
     url: LINES,
     kind: 'line', style: { stroke: '#6B7280', weight: 2 }, by: { field: 'VOLTAGE', styles: styles }, title: 'Transmission line',
     spot: 'line', identify: [{ url: LINES, title: 'Transmission line', tol: 8, pick: [['VOLTAGE', 'Voltage (kV)'], ['OWNER', 'Owner'], ['TYPE', 'Type'], ['STATUS', 'Status'], ['SUB_1', 'From substation'], ['SUB_2', 'To substation']] }],  // a click within 8 pixels of a line counts
-    legend: '<h4>Transmission lines</h4>' + row(100, '100 kV') + row(115, '115 kV') + row(138, '138 and 161 kV') + row(230, '230 kV') + row(500, '500 kV') + '<p>Zoom 10+ to see them.</p>',
+    legend: '<h4>Transmission lines</h4>' + wrap(row(100, '100 kV') + row(115, '115 kV') + row(138, '138/161 kV') + row(230, '230 kV') + row(500, '500 kV')) + '<p>Zoom 10+ to see them.</p>',
     note: 'Federal HIFLD transmission lines, every utility, 100 kV and up. This copy was last edited in September 2023, so newer lines are missing and some owner names are old. Positions are approximate. Click on or near a line for voltage, owner and the substations it connects. Hidden from clients.'
   });
 
@@ -83,10 +84,10 @@ window.SIGHT_BROKER_LAYERS = function (S) {
   const sq = (c, name) => '<div class="row"><i style="background:' + c + '"></i>' + name + '</div>', dot = (c, name) => '<div class="row"><i class="dot" style="background:' + c + '"></i>' + name + '</div>';
   window.SIGHT_LAYERS.splice(1, 0,
     { id: 'substations', group: G, name: 'Substations by voltage', type: 'custom', swatch: '#2563EB',
-      legend: '<h4>Substations (highest voltage)</h4>' + sq(KV[0][1], '500 kV') + sq(KV[1][1], '230 kV') + sq(KV[2][1], '138 and 161 kV') + sq(KV[3][1], '115 kV') + sq(KV[4][1], '100 kV') + sq(KV[5][1], 'Under 100 kV or not listed') + '<p>230 kV and up when zoomed out, 100 kV and up from zoom 10, all from zoom 12.</p>',
+      legend: '<h4>Substations (highest voltage)</h4>' + wrap(sq(KV[4][1], '100 kV') + sq(KV[3][1], '115 kV') + sq(KV[2][1], '138/161 kV') + sq(KV[1][1], '230 kV') + sq(KV[0][1], '500 kV') + sq(KV[5][1], 'Lower or not listed')) + '<p>Smaller ones appear at zoom 10 and 12.</p>',
       note: 'About 2,550 North Carolina substations from OpenStreetMap (© OpenStreetMap contributors), refreshed weekly. Click any spot for the closest high-voltage substations and lines, with distances. Mapped by volunteers, so some are missing, unnamed or have no voltage. It does not show how much power is available. Hidden from clients.' },
     { id: 'plants', group: G, name: 'Power plants, existing and planned', type: 'custom', swatch: 'dot:#EA580C',
-      legend: '<h4>Power plants</h4>' + FUEL.map(f => dot(f[1], f[2])).join('') + '<p>Hollow circles are planned. Bigger circles are bigger plants.</p>',
+      legend: '<h4>Power plants</h4>' + wrap(FUEL.map(f => dot(f[1], f[2])).join('')) + '<p>Hollow = planned. Bigger = more MW.</p>',
       note: 'North Carolina power plants of 100 MW and up, plus every planned one reported to the US Energy Information Administration as of November 2026. Not a full list of projects waiting to connect to the grid, only those far enough along to report. Hidden from clients.' });
   window.SIGHT_HANDLERS = Object.assign(window.SIGHT_HANDLERS || {}, {
     substations: Object.assign(dots('subs', (r, z) => {
