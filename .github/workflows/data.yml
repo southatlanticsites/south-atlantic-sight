@@ -42,11 +42,9 @@ jobs:
       - name: Storage tanks and contamination (weekly)
         if: github.event.schedule == '43 9 * * 1' || inputs.what == 'tanks' || inputs.what == 'all'
         run: python3 -u scripts/build_tanks.py || echo "State tank and cleanup lists failed; keeping last week's copy"
-      - name: Substations and power plants (weekly, broker layers)
+      - name: Substations (weekly, broker layers)
         if: github.event.schedule == '43 9 * * 1' || inputs.what == 'power' || inputs.what == 'all'
-        run: |
-          pip install --quiet openpyxl
-          python3 -u scripts/build_power.py || echo "Substations or power plants failed; keeping last week's copy"
+        run: python3 -u scripts/build_power.py || echo "Substations failed; keeping last week's copy"
       - name: Demographics
         if: inputs.what == 'demographics' || inputs.what == 'all'
         run: |
