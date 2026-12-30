@@ -402,15 +402,24 @@
       }
       return { a: a, geom: f.geometry };
     }
-    async function identifyAt(lat, lng) {
+    // one lookup per spot, shared with add-ons that need the outline itself (map/usable.js)
+    let last = null;
+    function lookup(lat, lng) {
+      const k = lat + ',' + lng;
+      if (!last || last.k !== k) { const o = last = { k: k, rec: {} }; o.p = identifyAt(lat, lng, o.rec); o.p.catch(() => { if (last === o) last = null; }); setTimeout(() => { if (last === o) last = null; }, 60000); }
+      return last;
+    }
+    async function identifyAt(lat, lng, rec) {
       const seq = state.clickSeq;
       await getIndex();
       const h = await hostedAt(lat, lng);
       const tryLive = h ? (COUNTY_LIVE[h.c.dir] ? [h.c] : []) : (idx || []).filter(c => COUNTY_LIVE[c.dir] && inBox(c.bounds, lng, lat, 0));
       if (h && seq === state.clickSeq) drawParcel({ rings: h.rings });
+      if (h) { rec.geom = { rings: h.rings }; rec.a = h.a; }
       const got = (await Promise.all(tryLive.map(c => countyAt(c, lat, lng, h).catch(() => null)))).find(Boolean);
       if (got) {
         if (seq === state.clickSeq) drawParcel(got.geom);
+        rec.geom = got.geom; rec.a = got.a;
         return [{ title: 'Parcel', html: parcelHtml(got.a) + '<p class="fineprint">Live from ' + esc(got.a.cntyname) + ' County\'s own parcel records.' + (h && h.note ? ' ' + esc(h.note) : '') + ' Not a survey.</p>' }];
       }
       if (h) {
@@ -422,7 +431,7 @@
           outFields: '*', returnGeometry: true, outSR: 4326, geometryPrecision: 6, resultRecordCount: 3 });
         const f = (d.features || [])[0];
         if (!f) return [];
-        drawParcel(f.geometry);
+        drawParcel(f.geometry); rec.geom = f.geometry; rec.a = f.attributes;
         return [{ title: 'Parcel', html: parcelHtml(f.attributes) }];
       } catch (e) {
         if ((idx || []).some(c => inBox(c.bounds, lng, lat, 0))) return [];   // probably a street inside a hosted county, and the state server is down
@@ -441,7 +450,8 @@
       },
       hide() { visible = false; live.hide(); const i = mt ? map.overlayMapTypes.getArray().indexOf(mt) : -1; if (i >= 0) map.overlayMapTypes.removeAt(i); },
       refresh() { if (idx) live.refresh(); },
-      identify(lat, lng) { return [{ kind: 'parcel', local: () => identifyAt(lat, lng) }]; }
+      geomAt(lat, lng) { const o = lookup(lat, lng); return o.p.then(() => o.rec); },
+      identify(lat, lng) { return [{ kind: 'parcel', local: () => lookup(lat, lng).p }]; }
     };
   }
 

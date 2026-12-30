@@ -25,7 +25,12 @@ window.SIGHT_BEFORE_APP = async function (S) {
     const r = await sb.from('team_files').select('key, body').like('key', '%/territory');
     if (!r.error) files = r.data || [];
   } catch (e) { console.error('territory', e); }
+  // usable acres: the file itself is only sent to brokers and admins, so it is asked for here and not from the page
+  if (window.SIGHT_BROKER_LAYERS && (S.me.is_admin || (S.me.is_broker && !S.me.broker_suspended))) {
+    await new Promise(done => { const s = document.createElement('script'); s.src = 'map/usable.js?v=1'; s.onload = s.onerror = done; document.head.appendChild(s); });
+  }
   if (window.SIGHT_BROKER_LAYERS) { try { window.SIGHT_BROKER_LAYERS(S); } catch (e) { console.error('broker layers', e); } }
+  if (window.SIGHT_USABLE_LAYER) window.SIGHT_USABLE_LAYER();
   if (window.SIGHT_VAULT) { try { await window.SIGHT_VAULT(S); } catch (e) { console.error('vault', e); } }
   if (!files.length) return;
 
