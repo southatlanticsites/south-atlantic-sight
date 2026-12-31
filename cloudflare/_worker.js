@@ -159,6 +159,28 @@ async function trace(req, env, url, token, who) {
     const day = new Date(Date.now() - 864e5).toISOString();
     const used = (await get('team_files?select=key&key=like.sas/trace/*&updated_at=gte.' + day)).length, ready = !!env.TRACERFY_KEY;
     if (b.status) return json({ ready, left: Math.max(0, TRACE_A_DAY - used) }, 200);
+    // emails and phones a company prints on its own website: the front page and its contact page, read once when asked, nothing saved
+    if (b.site) {
+      let u; try { u = new URL(String(b.site).slice(0, 300)); } catch (e) { return json({ emails: [], phones: [] }, 200); }
+      if (!/^https?:$/.test(u.protocol) || u.port || u.username || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(u.hostname) || /(^|\.)(local|internal|localhost)$/i.test(u.hostname)) return json({ emails: [], phones: [] }, 200);
+      const page = async x => {
+        const r = await fetch(x, { headers: { 'user-agent': 'SouthAtlanticSight/1.0 (+https://www.southatlanticsites.com)', accept: 'text/html' }, signal: AbortSignal.timeout(8000) });
+        if (!r.ok || !/text\/html/.test(r.headers.get('content-type') || '')) return null;
+        const rd = r.body.getReader(), dec = new TextDecoder(); let t = '';
+        while (t.length < 600000) { const q = await rd.read(); if (q.done) break; t += dec.decode(q.value, { stream: true }); }
+        rd.cancel().catch(() => {}); return { t, url: r.url || String(x) };
+      };
+      const one = await page(u.href).catch(() => null), pages = one ? [one] : [];
+      if (one) {
+        const base = new URL(one.url), link = [...one.t.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)].map(m => { try { return [new URL(m[1].replace(/&amp;/g, '&'), base), m[1] + ' ' + m[2]]; } catch (e) { return null; } })
+          .find(x => x && x[0].hostname === base.hostname && /^https?:$/.test(x[0].protocol) && /contact/i.test(x[1]) && x[0].pathname !== base.pathname);
+        if (link) { const two = await page(link[0].href).catch(() => null); if (two) pages.push(two); }
+      }
+      const txt = pages.map(x => x.t.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/&#64;|&commat;/gi, '@').replace(/%40/g, '@')).join(' '), uniq = l => [...new Set(l)];
+      const emails = uniq((txt.match(/[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) || []).map(x => x.toLowerCase())).filter(x => !/\.(png|jpe?g|gif|svg|webp|css|js)$|@(example|domain|email|sentry|wixpress|yourdomain|mysite)\b|sentry|noreply|no-reply/.test(x)).slice(0, 5);
+      const phones = uniq([...txt.matchAll(/href=["']tel:([^"']+)["']/gi)].map(m => m[1].replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')).filter(x => x.length === 10)).slice(0, 3);
+      return json({ emails, phones, read: pages.length }, 200);
+    }
     // Advanced trace (address only, 4 cents a hit, queued): a comparison test, at most 10 addresses a call. Nothing here is saved.
     if (b.adv || b.advq) {
       if (!ready) return json({ error: 'nokey' }, 503);

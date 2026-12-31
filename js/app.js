@@ -451,6 +451,15 @@
       hide() { visible = false; live.hide(); const i = mt ? map.overlayMapTypes.getArray().indexOf(mt) : -1; if (i >= 0) map.overlayMapTypes.removeAt(i); },
       refresh() { if (idx) live.refresh(); },
       geomAt(lat, lng) { const o = lookup(lat, lng); return o.p.then(() => o.rec); },
+      // the parcel record at a point with nothing drawn or highlighted (map/owner.js looks up the owner's mailing address with it)
+      async quietAt(lat, lng) {
+        await getIndex();
+        const h = await hostedAt(lat, lng), tryLive = h ? (COUNTY_LIVE[h.c.dir] ? [h.c] : []) : (idx || []).filter(c => COUNTY_LIVE[c.dir] && inBox(c.bounds, lng, lat, 0));
+        const got = (await Promise.all(tryLive.map(c => countyAt(c, lat, lng, h).catch(() => null)))).find(Boolean);
+        if (got || h) return (got || h).a;
+        const d = await arc(def.url + '/1/query', { geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: false, resultRecordCount: 1 });
+        return ((d.features || [])[0] || {}).attributes || null;
+      },
       identify(lat, lng) { return [{ kind: 'parcel', local: () => lookup(lat, lng).p }]; }
     };
   }

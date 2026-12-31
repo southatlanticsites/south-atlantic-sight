@@ -96,6 +96,26 @@
     if (T.kind(a.ownname) !== 'person' && w[1].length >= 4 && !COMMON.has(w[1]) && core(a.ownname).includes(w[1])) return [2, 'Last name is in the owner\'s name'];
     return null;
   };
+  // a business listed at the owner's mailing address: the reason it is probably the owner, or null for a neighbor. o: { no: street number, a: the parcel, hits, land: who owns the mailing address }
+  const squash = t => String(t || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[^a-z0-9.]+/g, ''), begins = (x, y, n) => x.length >= n && y.length >= n && x.slice(0, n) === y.slice(0, n);
+  const BLAND = /^(NC|USA|AMERICAN|NATIONAL|SOUTHERN|CAROLINA|TRIANGLE|TRIAD|RALEIGH|DURHAM|GREENSBORO|PROPERTIES|PROPERTY|HOLDINGS|DEVELOPMENT|INVESTMENTS?|GROUP|PARTNERS|REALTY|ASSOCIATES|MANAGEMENT|REAL|ESTATE|WEST|EAST|NORTH|SOUTH|NEW|OLD|FIRST)$/;
+  T.box = m => /\bP\.?\s*O\.?\s*(BOX|DRAWER)\b|^\s*BOX \d/i.test(m || '');
+  T.listing = (pl, o) => {
+    if (!o.no || !String(pl.address || '').startsWith(o.no + ' ')) return null;                       // Google returns look-alikes elsewhere; only this street number counts
+    const alike = (x, y) => { const p = core(x), q = core(y); return p.length && q.length && p[0] === q[0] && p[0].length > 2 && !BLAND.test(p[0]) && !COMMON.has(p[0]) || (p.length > 1 && q.length > 1 && p[0] === q[0] && p[1] === q[1]) || (p.length === 1 && q.length === 1 && p[0] === q[0]); };
+    if (alike(pl.name, o.a.ownname)) return [3, 'Company name fits the owner'];
+    const nm = squash(pl.name).replace(/\./g, ''), dom = squash(pl.site).split('.')[0];
+    for (const h of o.hits) for (const r of [h.r].concat(h.more)) {
+      const e = /@([^.]+)\./.exec((r.em || '').toLowerCase()), d = e && !/^(gmail|yahoo|hotmail|aol|outlook|icloud|bellsouth|att|earthlink|msn|live|comcast|me|sccoast)$/.test(e[1]) ? e[1].replace(/-/g, '') : '';
+      if (d && (begins(d, dom.replace(/-/g, ''), Math.min(8, d.length)) || begins(d, nm, Math.min(8, d.length)))) return [3, 'Same company as your vault contact, ' + String(r.n).split(/ - | \(/)[0]];
+    }
+    if (o.land && T.kind(o.land) === 'firm' && alike(pl.name, o.land)) return [2, 'Owns the building where the tax bill goes'];
+    return null;
+  };
+  T.google = (mail, owner) => {
+    const m = String(mail || '').trim().replace(/\s+/g, ' '), bx = /P\.?\s*O\.?\s*(?:BOX|DRAWER)\s*\w+/i.exec(m), st = /\d+[A-Z]?(?: [A-Z0-9.'-]+){1,5}?(?= (?:UNIT|STE|SUITE|APT|FL|#)\b|,|$)/i.exec(m), town = m.replace(/[\d-]+\s*$/, '').replace(/[, ]+$/, '').replace(/[, ]+(NC|SC|VA|GA|FL|TN|CA|NY|TX)[, ]*$/i, '').split(',').pop().trim();
+    return 'https://www.google.com/search?q=' + encodeURIComponent('"' + (bx ? bx[0] : st ? st[0] : m) + '" ' + town + (bx ? ' ' + owner : ''));
+  };
   if (typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- the card
@@ -120,7 +140,7 @@
     const a = rec && rec.a; if (!a || !ctx.current()) return;
     const box = document.getElementById('spot-secs'); if (!box) return;
     const owner = String(a.ownname || '').trim(), kind = T.kind(owner), el = document.createElement('div');
-    el.className = 'sec'; el.id = 'spot-owner'; el.innerHTML = '<h3>Owner contact (only you)</h3><div class="own-vault"><p class="loading">Checking the vault…</p></div><div class="own-paid" aria-live="polite"></div><div class="own-do"></div>';
+    el.className = 'sec'; el.id = 'spot-owner'; el.innerHTML = '<h3>Owner contact (only you)</h3><div class="own-vault"><p class="loading">Checking the vault…</p></div><div class="own-mail" aria-live="polite"></div><div class="own-paid" aria-live="polite"></div><div class="own-do"></div>';
     await new Promise(r => setTimeout(r, 0));                             // the parcel card is added in this same moment; go right under it
     if (!ctx.current()) return;
     const after = [...box.children].find(d => { const h = d.querySelector('h3'); return h && h.textContent === 'Parcel' && d.querySelector('.lead'); });
@@ -130,6 +150,7 @@
     el.querySelector('.own-do').innerHTML = (owner && kind !== 'gov' ? '<p><button type="button" class="ctr-btn" data-own="parcels">Find their other parcels</button></p><div class="own-list" aria-live="polite"></div>' : '') +
       (kind === 'firm' ? '<p><button type="button" class="ctr-btn" data-own="state" data-name="' + esc(first) + '">Copy name and open state search</button></p><p class="fineprint" data-tip>Paste the name there, then open the latest annual report for the managers or members. The registered agent can be just a lawyer or filing company.</p>' :
         kind === 'trust' ? '<p class="fineprint">Trusts and estates are usually not registered with the state. Try the deed or the tax mailing address.</p>' : kind === 'gov' ? '<p class="fineprint">Government owner. Start with its real estate or planning office.</p>' : '');
+    if (owner && kind !== 'gov') mailing(cur).catch(e => console.error('owner mailing', e));
     if (owner && kind !== 'gov' && a.parno) paid(cur);
     try {
       const d = await load(), hits = T.match(d.rows, a), sure = hits.filter(h => h.s > 1), maybe = hits.filter(h => h.s === 1);
@@ -139,6 +160,60 @@
         (maybe.length ? '<details class="ctr"' + (sure.length ? '' : ' open') + '><summary>Possible matches (' + maybe.length + ')</summary>' + maybe.slice(0, 4).map(one).join('') + '</details>' : '') +
         '<p class="fineprint">Vault copy from ' + esc(d.asOf) + '. Confirm the owner in county records before you call.</p>';
     } catch (e) { console.error('owner', e); if (ctx.current()) el.querySelector('.own-vault').innerHTML = '<p class="fineprint">The vault copy did not load. Click the parcel again.</p>'; }
+  }
+
+  // ---------------------------------------------------------------- the owner's mailing address: who is there (Mike, 2026-12-31)
+  // Google's terms: listings are shown live and never saved. Phone numbers are free for 1,000 lookups a month of each kind, then 3.5 cents each, so this browser stops at 800.
+  const LIMIT = 800;
+  function allowed() {
+    const k = 'own-google-' + new Date().toISOString().slice(0, 7);
+    try { const n = +localStorage.getItem(k) || 0; if (n >= LIMIT) return false; localStorage.setItem(k, n + 1); } catch (e) { /* private window: no count kept */ }
+    return true;
+  }
+  const NOSITE = /(^|\.)(facebook|instagram|linkedin|yelp|google|x|twitter|linktr|loopnet|crexi)\.[a-z]+$/i;
+  const place = (p, why) => '<div class="own-hit"><p class="own-why' + (why ? '' : ' maybe') + '">' + esc(why || 'Also at this address') + '</p><p class="own-name">' + esc(p.name) + '</p>' + (p.phone ? '<p>' + tel(p.phone) + ' <small>office line</small></p>' : '') +
+    (p.site ? '<p><a href="' + esc(p.site) + '" target="_blank" rel="noopener">' + esc(p.site.replace(/^https?:\/\/(www\.)?/, '').split(/[\/?]/)[0]) + '</a></p>' : '') + (why ? '<div class="own-site"></div>' : '') + '</div>';
+  async function mailing(c) {
+    const el = c.el.querySelector('.own-mail'), a = c.a, mail = [a.mailadd, a.mcity, a.mstate, a.mzip].filter(Boolean).join(', ').replace(/\s+/g, ' ').trim(), kind = T.kind(c.owner);
+    if (!mail) return;
+    const top = '<p><b>Where the tax bill goes</b><br>' + esc(mail) + '</p>', go = '<p><a class="own-go" href="' + esc(T.google(mail, c.owner)) + '" target="_blank" rel="noopener">Search Google for this address</a></p>';
+    const show = h => { if (c.ctx.current()) el.innerHTML = top + h + go; };
+    if (T.box(mail)) return show('<p class="fineprint">A PO box, so there is no building to look up.</p>');
+    show('<p class="loading">Checking who is there…</p>');
+    let g; try { g = (await new google.maps.Geocoder().geocode({ address: mail })).results[0]; } catch (e) { g = null; }
+    const no = g && (/^(\d+)/.exec(g.formatted_address) || [])[1];
+    if (!no || !/ROOFTOP|RANGE/.test(g.geometry.location_type)) return show('<p class="fineprint">This address could not be placed on the map. It may be mistyped in the county record.</p>');
+    const at = g.geometry.location, nc = g.address_components.some(x => x.types.includes('administrative_area_level_1') && x.short_name === 'NC');
+    const landJob = nc ? within(window.SIGHT.H.parcels.quietAt(at.lat(), at.lng()), 20000).catch(() => null) : Promise.resolve(null);
+    const rows = await load().then(x => x.rows, () => []), hits = T.match(rows, a), found = new Map();
+    let capped = false, failed = false;
+    const land = await landJob, there = land && land.ownname && (/^\s*(\d+)/.exec(land.siteadd || '') || [])[1] === no ? String(land.ownname).trim() : '';
+    const add = list => list.forEach(p => { const x = { name: p.displayName || '', address: p.formattedAddress || '', phone: p.nationalPhoneNumber || '', site: p.websiteURI || '' }; if (x.name && !/^\d/.test(x.name) && x.address.startsWith(no + ' ')) found.set(x.name, x); });
+    const judge = () => [...found.values()].map(p => [T.listing(p, { no: no, a: a, hits: hits, land: there }), p]).sort((x, y) => (y[0] ? y[0][0] : 0) - (x[0] ? x[0][0] : 0));
+    if (kind !== 'person') {                                                      // a person's own mailing address is usually their house: no business search there
+      if (!allowed()) capped = true;
+      else try {
+        const P = (await google.maps.importLibrary('places')).Place, F = ['displayName', 'formattedAddress', 'nationalPhoneNumber', 'websiteURI'];
+        add((await P.searchByText({ textQuery: c.owner.split(';')[0] + ' ' + g.formatted_address, fields: F, maxResultCount: 5 })).places || []);
+        if (!judge().some(x => x[0])) add((await P.searchNearby({ fields: F, locationRestriction: { center: at, radius: 60 }, maxResultCount: 20 })).places || []);
+      } catch (e) { console.error('owner places', e); failed = true; }
+    }
+    if (!c.ctx.current()) return;
+    const all = judge(), yes = [], no2 = all.filter(x => !x[0]).slice(0, 8), seen = new Set();
+    all.filter(x => x[0]).forEach(x => { if (x[1].phone && seen.has(x[1].phone)) return; seen.add(x[1].phone); yes.push(x); });      // one company listed under two names
+    const home = land && T.kind(there) === 'person' && /RES|SINGLE|DWELL|HOUSE|HOME|SFR/i.test(land.parusedesc || ''), mine = there && words(there).join(' ') === words(c.owner).join(' ');
+    show((there && !mine ? '<p>' + (home ? 'That is a home owned by ' : 'That property is owned by ') + '<b>' + esc(there) + '</b>.' + (home && kind !== 'person' ? ' Often the person behind the company.' : '') + '</p>' : mine ? '<p class="fineprint">The owner also owns that property.</p>' : '') +
+      yes.slice(0, 3).map(x => place(x[1], x[0][1])).join('') +
+      (no2.length ? '<details class="ctr"><summary>' + no2.length + (no2.length === 1 ? ' other business' : ' other businesses') + ' at that address</summary>' + no2.map(x => place(x[1], '')).join('') + '</details>' : '') +
+      (!yes.length && !no2.length && !there && !capped && !failed ? '<p class="fineprint">No business is listed there.</p>' : '') + (capped ? '<p class="fineprint">Business lookups are paused until next month to stay inside Google\'s free limit.</p>' : failed ? '<p class="fineprint">Google\'s business listings did not answer.</p>' : '') +
+      (yes.length ? '<p class="fineprint">Business listings from Google. An office line, so ask for the owner.</p>' : ''));
+    const w = yes.find(x => { try { return x[1].site && !NOSITE.test(new URL(x[1].site).hostname); } catch (e) { return false; } }), slot = w && el.querySelectorAll('.own-hit .own-site')[yes.indexOf(w)];
+    if (!slot) return;
+    try {
+      const d = await api({ site: w[1].site }), dig = v => String(v || '').replace(/\D/g, '').slice(-10), more = (d.phones || []).filter(x => x !== dig(w[1].phone));
+      if (!c.ctx.current()) return;
+      slot.innerHTML = (d.emails || []).map(e => '<p><a href="mailto:' + esc(e) + '">' + esc(e) + '</a> <small>from their website</small></p>').join('') + more.map(x => '<p>' + tel(fmt(x)) + ' <small>from their website</small></p>').join('') || (d.read ? '<p class="fineprint">No email on their website\'s front or contact page.</p>' : '<p class="fineprint">Their website could not be read. Open it to check for an email.</p>');
+    } catch (e) { console.error('owner site', e); }
   }
 
   // ---------------------------------------------------------------- paid lookup (cloudflare/_worker.js holds the key and saves the answers)
@@ -238,7 +313,7 @@
   window.SIGHT_OWNER_CARD = function (S) {
     sb = S.sb;
     const st = document.createElement('style');
-    st.textContent = '.own-hit{border-left:3px solid var(--gold);padding:2px 0 4px 10px;margin:8px 0}.own-hit p{margin:2px 0}.own-why{font-size:12px;color:var(--gold2)}.own-why.maybe{color:var(--mist)}.own-name{font-weight:600}.own-note{font-size:12.5px;color:var(--mist)}.own-hit a{overflow-wrap:anywhere}.own-stop{color:#FCA5A5;font-weight:600;font-size:12.5px}.own-hit small{color:var(--mist)}.own-rows{max-height:320px;overflow:auto;margin:6px 0}.own-rows button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:7px 4px;cursor:pointer}.own-rows button:hover{background:var(--navy2)}.own-rows small{display:block;color:var(--mist)}#spot-owner .ctr-btn[disabled]{opacity:.6;cursor:default}';
+    st.textContent = '.own-hit{border-left:3px solid var(--gold);padding:2px 0 4px 10px;margin:8px 0}.own-hit p{margin:2px 0}.own-why{font-size:12px;color:var(--gold2)}.own-why.maybe{color:var(--mist)}.own-name{font-weight:600}.own-note{font-size:12.5px;color:var(--mist)}.own-hit a{overflow-wrap:anywhere}.own-mail{margin:10px 0}.own-go{display:inline-block;font-size:13px}.own-stop{color:#FCA5A5;font-weight:600;font-size:12.5px}.own-hit small{color:var(--mist)}.own-rows{max-height:320px;overflow:auto;margin:6px 0}.own-rows button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:7px 4px;cursor:pointer}.own-rows button:hover{background:var(--navy2)}.own-rows small{display:block;color:var(--mist)}#spot-owner .ctr-btn[disabled]{opacity:.6;cursor:default}';
     document.head.appendChild(st);
     window.SIGHT_HOOKS = (window.SIGHT_HOOKS || []).concat(ctx => { card(ctx).catch(e => console.error('owner', e)); });
   };
