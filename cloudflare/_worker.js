@@ -144,10 +144,68 @@ async function sales(env, path) {
   return finish(new Response(o.body, { headers: { 'content-type': m[1].endsWith('.json') ? 'application/json' : 'application/octet-stream', etag: o.httpEtag } }), 'private, max-age=3600');
 }
 
+// Paid owner lookup (Tracerfy, about 10 cents when it finds someone, nothing for a miss). The firm's admin only (Mike, 2026-12-31).
+// The key is the Pages secret TRACERFY_KEY and never reaches the browser. Every answer is saved, so the same parcel is not paid for twice.
+// Reads and writes go through the person's own sign-in, so the database's rules still decide. Birth dates and ages are dropped, not saved.
+const TRACE_A_DAY = 50;
+async function trace(req, env, url, token, who) {
+  if (req.headers.get('origin') !== url.origin) return json({ error: 'origin' }, 403);
+  const db = (env.SB_URL || SB_URL) + '/rest/v1/', H = { apikey: SB_KEY, authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+  const get = async q => { const r = await fetch(db + q, { headers: H }); if (!r.ok) throw new Error('database ' + r.status); return r.json(); };
+  try {
+    const me = (await get('profiles?select=is_admin&id=eq.' + who.sub))[0];
+    if (!me || !me.is_admin) return json({ error: 'noaccess' }, 403);
+    const b = await req.json().catch(() => ({})), clean = (v, n) => String(v == null ? '' : v).replace(/[\x00-\x1f]/g, ' ').trim().slice(0, n);
+    const day = new Date(Date.now() - 864e5).toISOString();
+    const used = (await get('team_files?select=key&key=like.sas/trace/*&updated_at=gte.' + day)).length, ready = !!env.TRACERFY_KEY;
+    if (b.status) return json({ ready, left: Math.max(0, TRACE_A_DAY - used) }, 200);
+    const pin = clean(b.pin, 40), county = clean(b.county, 30), slug = (county + '/' + pin).toLowerCase().replace(/[^a-z0-9/]+/g, '-');
+    if (!pin || !/^[A-Za-z ]{3,}$/.test(county)) return json({ error: 'parcel' }, 400);
+    const key = 'sas/trace/' + slug;
+    if (!b.again) { const old = (await get('team_files?select=body&key=eq.' + encodeURIComponent(key)))[0]; if (old) return json(Object.assign({ saved: true }, old.body), 200); }
+    if (b.peek) return json({ none: true }, 200);
+    if (!ready) return json({ error: 'nokey' }, 503);
+    if (used >= TRACE_A_DAY) return json({ error: 'cap' }, 429);
+    const team = (await get('team_files?select=team_id&key=eq.sas/owner-contacts&limit=1'))[0];
+    if (!team) return json({ error: 'setup' }, 500);
+    const ask = async (path, body) => {
+      const r = await fetch('https://tracerfy.com/v1/api/' + path, { method: 'POST', headers: { authorization: 'Bearer ' + env.TRACERFY_KEY, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
+      const d = await r.json().catch(() => ({})), msg = String(d.error || d.detail || '');
+      if (r.status === 401 || r.status === 403) throw new Error('trace:badkey');
+      if (r.status === 402 || /insufficient/i.test(msg)) throw new Error('trace:credits');
+      if (!r.ok || msg || typeof d.hit !== 'boolean') throw new Error('trace:down');
+      return d;
+    };
+    const first = await ask('trace/parcel/lookup/', { parcel_id: pin, county, state: 'NC' });
+    let d = first, by = 'parcel ID';
+    const addr = clean(b.address, 120), city = clean(b.city, 60), zip = clean(b.zip, 5);
+    if (!d.hit && addr && city && /^\d{5}$/.test(zip)) { d = await ask('trace/lookup/', { address: addr, city, state: 'NC', zip, find_owner: true }); by = 'address'; }
+    const people = (d.hit && Array.isArray(d.persons) ? d.persons : []).slice(0, 6).map(p => ({
+      name: clean(p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' '), 80), owner: !!p.property_owner, dead: !!p.deceased, sues: !!p.litigator,
+      phones: (p.phones || []).slice(0, 8).map(x => ({ n: clean(x.number, 20), t: clean(x.type, 20), dnc: x.dnc === true ? 1 : x.dnc === false ? 0 : null })).filter(x => x.n),
+      emails: (p.emails || []).slice(0, 5).map(x => clean(x.email, 120)).filter(Boolean)
+    }));
+    const body = { v: 1, on: new Date().toISOString().slice(0, 10), by, owner: clean(b.owner, 160), hit: people.length > 0, credits: (+first.credits_deducted || 0) + (d === first ? 0 : +d.credits_deducted || 0), people };
+    if (b.again && !body.hit) {       // a repeat that finds no one must not wipe out an earlier answer
+      const old = (await get('team_files?select=body&key=eq.' + encodeURIComponent(key)))[0];
+      if (old && old.body.hit) return json(Object.assign({ saved: true, same: true }, old.body), 200);
+    }
+    const w = await fetch(db + 'team_files?on_conflict=team_id,key', { method: 'POST', headers: Object.assign({ prefer: 'resolution=merge-duplicates,return=minimal' }, H), body: JSON.stringify({ team_id: team.team_id, key, body, updated_at: new Date().toISOString() }) });
+    return json(Object.assign({ saved: w.ok }, body), 200);
+  } catch (e) {
+    const m = /^trace:(\w+)/.exec(e.message || '');
+    return json({ error: m ? m[1] : 'busy' }, 502);
+  }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), p = url.pathname;
     if (p === '/__pass') return pass(req, env, ctx, url);
+    if (p === '/__trace') {
+      const t = cookieOf(req), w = req.method === 'POST' ? await verify(t, env) : null;
+      return w ? trace(req, env, url, t, w) : json({ error: 'signin' }, 401);
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'method' }, 405);
     if (PUBLIC.has(p) || OPEN.test(p)) return finish(await env.ASSETS.fetch(req), 'public, max-age=600');
 

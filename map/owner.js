@@ -75,6 +75,15 @@
     if (mail.length > 4 && /\d/.test(mail) && zip) parts.push('(mailadd = ' + q(mail) + " AND mzip LIKE '" + zip + "%')");
     return parts.join(' OR ');
   };
+  // the paid lookup is for commercial parcels and land, not homes (Mike, 2026-12-31)
+  T.home = a => {
+    const k = T.kind(a.ownname), use = String(a.parusedesc || '').toUpperCase();
+    if (k === 'firm' || k === 'gov' || !(+a.improvval > 0) || +a.gisacres >= 5) return false;
+    if (/COMMERC|RETAIL|OFFICE|INDUS|WAREHOUSE|STORE|RESTAURANT|BANK|SERVICE|HOTEL|APARTMENT|MULTI|FARM|AGRI|VACANT/.test(use)) return false;
+    return !use || /RES|SINGLE|SFR|DWELL|HOME|HOUSE|CONDO|TOWN|DUPLEX|FAMILY/.test(use);
+  };
+  // does this person's name appear in the county's owner name?
+  T.isOwner = (name, owner) => { const w = person(name), o = words(owner), has = n => o.includes(n); return !!w && has(w[1]) && (has(w[0]) || !!(NICK[w[0]] && has(NICK[w[0]]))); };
   if (typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- the card
@@ -99,7 +108,7 @@
     const a = rec && rec.a; if (!a || !ctx.current()) return;
     const box = document.getElementById('spot-secs'); if (!box) return;
     const owner = String(a.ownname || '').trim(), kind = T.kind(owner), el = document.createElement('div');
-    el.className = 'sec'; el.id = 'spot-owner'; el.innerHTML = '<h3>Owner contact (only you)</h3><div class="own-vault"><p class="loading">Checking the vault…</p></div><div class="own-do"></div>';
+    el.className = 'sec'; el.id = 'spot-owner'; el.innerHTML = '<h3>Owner contact (only you)</h3><div class="own-vault"><p class="loading">Checking the vault…</p></div><div class="own-paid" aria-live="polite"></div><div class="own-do"></div>';
     await new Promise(r => setTimeout(r, 0));                             // the parcel card is added in this same moment; go right under it
     if (!ctx.current()) return;
     const after = [...box.children].find(d => { const h = d.querySelector('h3'); return h && h.textContent === 'Parcel' && d.querySelector('.lead'); });
@@ -109,6 +118,7 @@
     el.querySelector('.own-do').innerHTML = (owner && kind !== 'gov' ? '<p><button type="button" class="ctr-btn" data-own="parcels">Find their other parcels</button></p><div class="own-list" aria-live="polite"></div>' : '') +
       (kind === 'firm' ? '<p><button type="button" class="ctr-btn" data-own="state" data-name="' + esc(first) + '">Copy name and open state search</button></p><p class="fineprint" data-tip>Paste the name there, then open the latest annual report for the managers or members. The registered agent can be just a lawyer or filing company.</p>' :
         kind === 'trust' ? '<p class="fineprint">Trusts and estates are usually not registered with the state. Try the deed or the tax mailing address.</p>' : kind === 'gov' ? '<p class="fineprint">Government owner. Start with its real estate or planning office.</p>' : '');
+    if (owner && kind !== 'gov' && a.parno) paid(cur);
     try {
       const d = await load(), hits = T.match(d.rows, a), sure = hits.filter(h => h.s > 1), maybe = hits.filter(h => h.s === 1);
       if (!ctx.current()) return;
@@ -117,6 +127,44 @@
         (maybe.length ? '<details class="ctr"' + (sure.length ? '' : ' open') + '><summary>Possible matches (' + maybe.length + ')</summary>' + maybe.slice(0, 4).map(one).join('') + '</details>' : '') +
         '<p class="fineprint">Vault copy from ' + esc(d.asOf) + '. Confirm the owner in county records before you call.</p>';
     } catch (e) { console.error('owner', e); if (ctx.current()) el.querySelector('.own-vault').innerHTML = '<p class="fineprint">The vault copy did not load. Click the parcel again.</p>'; }
+  }
+
+  // ---------------------------------------------------------------- paid lookup (cloudflare/_worker.js holds the key and saves the answers)
+  const TROUBLE = { nokey: 'The Tracerfy key is not in place yet.', cap: 'That is 50 lookups in a day, the safety limit. It frees up tomorrow.', credits: 'Your Tracerfy account is out of credits. Nothing was charged.', badkey: 'Tracerfy did not accept the key. Check that it was copied whole.', signin: 'Your sign-in expired. Reload the map.' };
+  const api = async o => { const r = await fetch('/__trace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o) }), d = await r.json().catch(() => ({ error: 'busy' })); if (!r.ok) throw Object.assign(new Error('trace'), { code: d.error }); return d; };
+  const fmt = n => { const m = /^\+?1?\D*(\d{3})\D*(\d{3})\D*(\d{4})$/.exec(n); return m ? m[1] + '-' + m[2] + '-' + m[3] : n; };
+  const again = '<button type="button" class="linkish" data-own="again">Look up again</button>';
+  function people(d, owner) {
+    const when = new Date(d.on + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    if (!d.hit) return '<p>Tracerfy found no one for this parcel (' + when + '). No charge.</p><p class="fineprint">' + again + '</p>';
+    return d.people.map(p => {
+      const sure = T.isOwner(p.name, owner);
+      return '<div class="own-hit"><p class="own-why' + (sure ? '' : ' maybe') + '">' + (sure ? 'Tracerfy: name matches the county owner' : 'Tracerfy: not the county\'s owner name. Confirm who this is first') + '</p><p class="own-name">' + esc(p.name || 'No name given') + (p.dead ? ' (listed as deceased)' : '') + '</p>' +
+        (p.sues ? '<p class="own-stop">Flagged for suing over sales calls. Do not call or text.</p>' : '') +
+        p.phones.map(x => '<p>' + (x.dnc || p.sues ? esc(fmt(x.n)) : tel(fmt(x.n))) + ' <small>' + esc(x.t) + '</small>' + (x.dnc ? ' <span class="own-stop">Do Not Call list</span>' : x.dnc === null ? ' <small>Do Not Call status unknown</small>' : '') + '</p>').join('') +
+        p.emails.map(e => '<p><a href="mailto:' + esc(e) + '">' + esc(e) + '</a></p>').join('') + (p.phones.length || p.emails.length ? '' : '<p>No phone or email given.</p>') + '</div>';
+    }).join('') + (d.same ? '<p class="fineprint">Nothing new this time, so this is the earlier answer. No charge.</p>' : '') + (d.owner && words(d.owner).join(' ') !== words(owner).join(' ') ? '<p class="own-stop">The county showed a different owner then: ' + esc(d.owner) + '</p>' : '') + '<p class="fineprint">Found by ' + esc(d.by) + ', ' + when + '. ' + (d.saved ? 'Saved, so opening it again is free. ' : 'It could not be saved, so opening it again would cost again. ') + 'Do Not Call flags are as of that day. ' + again + '</p>';
+  }
+  async function paid(c) {
+    const el = c.el.querySelector('.own-paid'), id = { pin: c.a.parno, county: c.a.cntyname };
+    try {
+      const old = await api(Object.assign({ peek: true }, id));
+      if (!c.ctx.current()) return;
+      if (!old.none) { el.innerHTML = people(old, c.owner); return; }
+      if (T.home(c.a)) { el.innerHTML = '<p class="fineprint">This looks like a home, so the paid lookup is off here.</p>'; return; }
+      const st = await api({ status: true });
+      if (!c.ctx.current()) return;
+      el.innerHTML = st.ready ? '<p><button type="button" class="ctr-btn" data-own="paid">Find phone and email (10¢ if found)</button></p>' : '<p class="fineprint">Paid phone and email lookup: waiting for your Tracerfy key.</p>';
+    } catch (e) { console.error('owner paid', e); if (c.ctx.current()) el.innerHTML = '<p class="fineprint">The paid lookup is not answering right now.</p>'; }
+  }
+  async function buy(c, btn, redo) {
+    const el = c.el.querySelector('.own-paid'); btn.disabled = true; btn.textContent = 'Looking…';
+    // send the street address too, for when the parcel ID is not known, but only if Google's address for this spot has the county's house number
+    const g = await c.ctx.address, m = /^(\d+)[^,]*, ([^,]+), NC (\d{5})/.exec(g || ''), no = (/^\s*(\d+)\s/.exec(c.a.siteadd || '') || [])[1], ok = m && no && +no > 0 && m[1] === no;
+    try {
+      const d = await api(Object.assign({ pin: c.a.parno, county: c.a.cntyname, owner: c.owner, again: !!redo }, ok ? { address: String(c.a.siteadd).trim(), city: m[2], zip: m[3] } : {}));
+      if (c.ctx.current()) el.innerHTML = people(d, c.owner);
+    } catch (e) { console.error('owner paid', e); if (c.ctx.current()) el.innerHTML = '<p>' + esc(TROUBLE[e.code] || 'Tracerfy did not answer. Click the parcel and try again.') + '</p>'; }
   }
 
   // ---------------------------------------------------------------- their other parcels, from the state's copy of all 100 counties
@@ -162,6 +210,8 @@
     const b = e.target.closest && e.target.closest('[data-own],[data-own-row]'); if (!b || !cur || !cur.el.contains(b)) return;
     if (b.dataset.ownRow) return open(cur.rows[+b.dataset.ownRow], b);
     if (b.dataset.own === 'parcels') return others(cur, b);
+    if (b.dataset.own === 'paid') return buy(cur, b);
+    if (b.dataset.own === 'again') { if (b.dataset.sure) return buy(cur, b, true); b.dataset.sure = 1; b.textContent = 'Click once more to look up again (10¢ if found)'; return; }
     const tip = cur.el.querySelector('[data-tip]'), nm = b.dataset.name;
     window.open(SOS, '_blank', 'noopener');
     (navigator.clipboard ? navigator.clipboard.writeText(nm) : Promise.reject()).then(() => { b.textContent = 'Name copied. Paste it there'; }, () => { tip.textContent = 'Could not copy. Type this name there: ' + nm; });
@@ -169,7 +219,7 @@
   window.SIGHT_OWNER_CARD = function (S) {
     sb = S.sb;
     const st = document.createElement('style');
-    st.textContent = '.own-hit{border-left:3px solid var(--gold);padding:2px 0 4px 10px;margin:8px 0}.own-hit p{margin:2px 0}.own-why{font-size:12px;color:var(--gold2)}.own-why.maybe{color:var(--mist)}.own-name{font-weight:600}.own-note{font-size:12.5px;color:var(--mist)}.own-hit a{overflow-wrap:anywhere}.own-rows{max-height:320px;overflow:auto;margin:6px 0}.own-rows button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:7px 4px;cursor:pointer}.own-rows button:hover{background:var(--navy2)}.own-rows small{display:block;color:var(--mist)}#spot-owner .ctr-btn[disabled]{opacity:.6;cursor:default}';
+    st.textContent = '.own-hit{border-left:3px solid var(--gold);padding:2px 0 4px 10px;margin:8px 0}.own-hit p{margin:2px 0}.own-why{font-size:12px;color:var(--gold2)}.own-why.maybe{color:var(--mist)}.own-name{font-weight:600}.own-note{font-size:12.5px;color:var(--mist)}.own-hit a{overflow-wrap:anywhere}.own-stop{color:#FCA5A5;font-weight:600;font-size:12.5px}.own-hit small{color:var(--mist)}.own-rows{max-height:320px;overflow:auto;margin:6px 0}.own-rows button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:7px 4px;cursor:pointer}.own-rows button:hover{background:var(--navy2)}.own-rows small{display:block;color:var(--mist)}#spot-owner .ctr-btn[disabled]{opacity:.6;cursor:default}';
     document.head.appendChild(st);
     window.SIGHT_HOOKS = (window.SIGHT_HOOKS || []).concat(ctx => { card(ctx).catch(e => console.error('owner', e)); });
   };

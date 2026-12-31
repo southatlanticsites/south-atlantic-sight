@@ -54,8 +54,12 @@ jobs:
           rclone sync parcels r2:sas-parcels --filter '- /_staff/**' --filter '+ *.json' --filter '- *' --checksum --fast-list --transfers 64 --checkers 64 --stats 30s --stats-one-line -v 2>&1 | grep -v ': Copied' | tail -40
           exit ${PIPESTATUS[0]}
       - name: Map
+        env:
+          TRACERFY_KEY: ${{ secrets.TRACERFY_KEY }}
         run: |
           rm -rf /tmp/p && mv parcels /tmp/p
           ./cloudflare/build.sh
           npx --yes wrangler@4 pages project create south-atlantic-sight --production-branch main 2>/dev/null || true
+          # paid owner lookup key: copied from this repo's Actions secrets to Cloudflare when it is set; a problem here never blocks the map
+          if [ -n "$TRACERFY_KEY" ]; then printf '%s' "$TRACERFY_KEY" | tr -d '[:space:]' | npx --yes wrangler@4 pages secret put TRACERFY_KEY --project-name south-atlantic-sight || echo "::warning::Tracerfy key was not copied"; fi
           npx --yes wrangler@4 pages deploy dist --project-name south-atlantic-sight --branch main --commit-dirty=true
