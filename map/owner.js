@@ -75,7 +75,7 @@
     if (mail.length > 4 && /\d/.test(mail) && zip) parts.push('(mailadd = ' + q(mail) + " AND mzip LIKE '" + zip + "%')");
     return parts.join(' OR ');
   };
-  // the paid lookup is for commercial parcels and land, not homes (Mike, 2026-12-31)
+  // likely homes ask for one extra click before the paid lookup is offered (Mike, 2026-12-31: a house on a corner can be a site)
   T.home = a => {
     const k = T.kind(a.ownname), use = String(a.parusedesc || '').toUpperCase();
     if (k === 'firm' || k === 'gov' || !(+a.improvval > 0) || +a.gisacres >= 5) return false;
@@ -151,9 +151,9 @@
       const old = await api(Object.assign({ peek: true }, id));
       if (!c.ctx.current()) return;
       if (!old.none) { el.innerHTML = people(old, c.owner); return; }
-      if (T.home(c.a)) { el.innerHTML = '<p class="fineprint">This looks like a home, so the paid lookup is off here.</p>'; return; }
       const st = await api({ status: true });
       if (!c.ctx.current()) return;
+      if (st.ready && T.home(c.a) && !c.site) { el.innerHTML = '<p>This looks like a home. An owner\'s number here is likely a personal cell, so check the Do Not Call flags before calling.</p><p><button type="button" class="ctr-btn" data-own="site">I\'m looking at this as a site</button></p>'; return; }
       el.innerHTML = st.ready ? '<p><button type="button" class="ctr-btn" data-own="paid">Find phone and email (10¢ if found)</button></p>' : '<p class="fineprint">Paid phone and email lookup: waiting for your Tracerfy key.</p>';
     } catch (e) { console.error('owner paid', e); if (c.ctx.current()) el.innerHTML = '<p class="fineprint">The paid lookup is not answering right now.</p>'; }
   }
@@ -211,6 +211,7 @@
     if (b.dataset.ownRow) return open(cur.rows[+b.dataset.ownRow], b);
     if (b.dataset.own === 'parcels') return others(cur, b);
     if (b.dataset.own === 'paid') return buy(cur, b);
+    if (b.dataset.own === 'site') { cur.site = true; b.disabled = true; return paid(cur); }
     if (b.dataset.own === 'again') { if (b.dataset.sure) return buy(cur, b, true); b.dataset.sure = 1; b.textContent = 'Click once more to look up again (10¢ if found)'; return; }
     const tip = cur.el.querySelector('[data-tip]'), nm = b.dataset.name;
     window.open(SOS, '_blank', 'noopener');
