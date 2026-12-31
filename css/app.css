@@ -188,3 +188,13 @@ body.panel-closed #panel{display:none}
 .ctr-btn{background:var(--gold);color:var(--navy);border:0;border-radius:5px;padding:7px 11px;font-weight:600;cursor:pointer}
 details.ctr{margin:8px 0 0}
 details.ctr summary{cursor:pointer;color:var(--gold2)}
+
+/* market listings (map/listings.js); shares the shopping centers' box styles */
+.lst-two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#lst-n{color:var(--mist)}
+#lst-list{max-height:320px;overflow:auto;border-top:1px solid var(--line)}
+#lst-list>button,#lst-list>a,#lst-list>div{display:flex;gap:8px;width:100%;box-sizing:border-box;text-align:left;font:inherit;text-decoration:none;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:6px 2px}
+#lst-list>button,#lst-list>a{cursor:pointer}
+#lst-list>button:hover,#lst-list>a:hover{background:var(--navy2)}
+#lst-list i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:4px;border:1px solid rgba(255,255,255,.5)}
+#lst-list small{display:block;color:var(--mist)}

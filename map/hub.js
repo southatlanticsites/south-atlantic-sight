@@ -34,6 +34,11 @@ window.SIGHT_BEFORE_APP = async function (S) {
   if (window.SIGHT_USABLE_LAYER) window.SIGHT_USABLE_LAYER();
   if (window.SIGHT_VAULT) { try { await window.SIGHT_VAULT(S); } catch (e) { console.error('vault', e); } }
   if (window.SIGHT_SALES_LAYER) window.SIGHT_SALES_LAYER(S);
+  // other brokerages' listings: brokers and admins, only on this map (Mike, 2026-12-31)
+  if (window.SIGHT_STAFF && window.SIGHT_BROKER_LAYERS) {
+    await new Promise(done => { const s = document.createElement('script'); s.src = 'map/listings.js?v=1'; s.onload = s.onerror = done; document.head.appendChild(s); });
+    if (window.SIGHT_LISTINGS) { try { await window.SIGHT_LISTINGS(S); } catch (e) { console.error('listings', e); } }
+  }
   // shopping centers, in review: admins only for now (Mike, 2026-12-30), and only on this map
   if (S.me.is_admin && window.SIGHT_BROKER_LAYERS) {
     await new Promise(done => { const s = document.createElement('script'); s.src = 'map/centers.js?v=2'; s.onload = s.onerror = done; document.head.appendChild(s); });
