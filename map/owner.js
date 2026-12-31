@@ -84,6 +84,18 @@
   };
   // does this person's name appear in the county's owner name?
   T.isOwner = (name, owner) => { const w = person(name), o = words(owner), has = n => o.includes(n); return !!w && has(w[1]) && (has(w[0]) || !!(NICK[w[0]] && has(NICK[w[0]]))); };
+  // why this person is likely the owner's contact: [strength, reason], or null for a tenant or a stranger. hits = this parcel's vault matches (T.match)
+  T.likely = (p, a, hits, rows) => {
+    const w = person(p.name), mails = (p.emails || []).map(e => e.toLowerCase()), full = (x, y) => x[1] === y[1] && (x[0] === y[0] || (NICK[x[0]] || x[0]) === (NICK[y[0]] || y[0]));
+    const mine = [].concat(...hits.map(h => [h.r].concat(h.more))).map(T.ready), short = r => String(r.n).split(/ - | \(/)[0];
+    if (T.isOwner(p.name, a.ownname)) return [5, 'Name matches the county owner'];
+    const by = rows.find(r => r.em && mails.includes(r.em.toLowerCase())); if (by) return [4, 'Email matches your vault: ' + short(by)];
+    if (!w) return null;
+    const same = mine.find(r => r._.who && full(w, r._.who)); if (same) return [4, 'In your vault for this parcel'];
+    const kin = mine.find(r => r._.who && r._.who[1] === w[1]); if (kin) return [3, 'Same last name as your vault contact, ' + short(kin)];
+    if (T.kind(a.ownname) !== 'person' && w[1].length >= 4 && !COMMON.has(w[1]) && core(a.ownname).includes(w[1])) return [2, 'Last name is in the owner\'s name'];
+    return null;
+  };
   if (typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- the card
@@ -134,23 +146,28 @@
   const api = async o => { const r = await fetch('/__trace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o) }), d = await r.json().catch(() => ({ error: 'busy' })); if (!r.ok) throw Object.assign(new Error('trace'), { code: d.error }); return d; };
   const fmt = n => { const m = /^\+?1?\D*(\d{3})\D*(\d{3})\D*(\d{4})$/.exec(n); return m ? m[1] + '-' + m[2] + '-' + m[3] : n; };
   const again = '<button type="button" class="linkish" data-own="again">Look up again</button>';
-  function people(d, owner) {
-    const when = new Date(d.on + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  function someone(p, why) {
+    return '<div class="own-hit"><p class="own-why' + (why ? '' : ' maybe') + '">' + (why ? 'Likely contact. ' + esc(why) : 'No sign this is the owner. Could be a tenant') + '</p><p class="own-name">' + esc(p.name || 'No name given') + (p.dead ? ' (listed as deceased)' : '') + '</p>' +
+      (p.sues ? '<p class="own-stop">Flagged for suing over sales calls. Do not call or text.</p>' : '') +
+      p.phones.map(x => '<p>' + (x.dnc || p.sues ? esc(fmt(x.n)) : tel(fmt(x.n))) + ' <small>' + esc(x.t) + '</small>' + (x.dnc ? ' <span class="own-stop">Do Not Call list</span>' : x.dnc === null ? ' <small>Do Not Call status unknown</small>' : '') + '</p>').join('') +
+      p.emails.map(e => '<p><a href="mailto:' + esc(e) + '">' + esc(e) + '</a></p>').join('') + (p.phones.length || p.emails.length ? '' : '<p>No phone or email given.</p>') + '</div>';
+  }
+  async function people(d, c) {
+    const when = new Date(d.on + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), owner = c.owner;
     if (!d.hit) return '<p>Tracerfy found no one for this parcel (' + when + '). No charge.</p><p class="fineprint">' + again + '</p>';
-    return d.people.map(p => {
-      const sure = T.isOwner(p.name, owner);
-      return '<div class="own-hit"><p class="own-why' + (sure ? '' : ' maybe') + '">' + (sure ? 'Tracerfy: name matches the county owner' : 'Tracerfy: not the county\'s owner name. Confirm who this is first') + '</p><p class="own-name">' + esc(p.name || 'No name given') + (p.dead ? ' (listed as deceased)' : '') + '</p>' +
-        (p.sues ? '<p class="own-stop">Flagged for suing over sales calls. Do not call or text.</p>' : '') +
-        p.phones.map(x => '<p>' + (x.dnc || p.sues ? esc(fmt(x.n)) : tel(fmt(x.n))) + ' <small>' + esc(x.t) + '</small>' + (x.dnc ? ' <span class="own-stop">Do Not Call list</span>' : x.dnc === null ? ' <small>Do Not Call status unknown</small>' : '') + '</p>').join('') +
-        p.emails.map(e => '<p><a href="mailto:' + esc(e) + '">' + esc(e) + '</a></p>').join('') + (p.phones.length || p.emails.length ? '' : '<p>No phone or email given.</p>') + '</div>';
-    }).join('') + (d.same ? '<p class="fineprint">Nothing new this time, so this is the earlier answer. No charge.</p>' : '') + (d.owner && words(d.owner).join(' ') !== words(owner).join(' ') ? '<p class="own-stop">The county showed a different owner then: ' + esc(d.owner) + '</p>' : '') + '<p class="fineprint">Found by ' + esc(d.by) + ', ' + when + '. ' + (d.saved ? 'Saved, so opening it again is free. ' : 'It could not be saved, so opening it again would cost again. ') + 'Do Not Call flags are as of that day. ' + again + '</p>';
+    const rows = await load().then(x => x.rows, () => []), hits = T.match(rows, c.a);      // without the vault copy the county's name still counts
+    const all = d.people.map(p => [T.likely(p, c.a, hits, rows), p]), yes = all.filter(x => x[0]).sort((x, y) => y[0][0] - x[0][0]), no = all.filter(x => !x[0]), n = no.length;
+    return '<p><b>From Tracerfy</b></p>' + (yes.length ? yes.map(x => someone(x[1], x[0][1])).join('') : '<p>No clear owner match.</p>') +
+      (n ? '<details class="ctr"><summary>' + n + (yes.length ? n === 1 ? ' other' : ' others' : n === 1 ? ' person' : ' people') + ' linked to this ' + (d.by === 'address' ? 'address' : 'parcel') + '</summary>' + no.map(x => someone(x[1], '')).join('') + '</details>' : '') +
+      (d.same ? '<p class="fineprint">Nothing new this time, so this is the earlier answer. No charge.</p>' : '') + (d.owner && words(d.owner).join(' ') !== words(owner).join(' ') ? '<p class="own-stop">The county showed a different owner then: ' + esc(d.owner) + '</p>' : '') +
+      '<p class="fineprint">Found by ' + esc(d.by) + ', ' + when + '. ' + (d.saved ? 'Saved, so opening it again is free. ' : 'It could not be saved, so opening it again would cost again. ') + 'Do Not Call flags are as of that day. ' + again + '</p>';
   }
   async function paid(c) {
     const el = c.el.querySelector('.own-paid'), id = { pin: c.a.parno, county: c.a.cntyname };
     try {
       const old = await api(Object.assign({ peek: true }, id));
       if (!c.ctx.current()) return;
-      if (!old.none) { el.innerHTML = people(old, c.owner); return; }
+      if (!old.none) { const h = await people(old, c); if (c.ctx.current()) el.innerHTML = h; return; }
       const st = await api({ status: true });
       if (!c.ctx.current()) return;
       if (st.ready && T.home(c.a) && !c.site) { el.innerHTML = '<p>This looks like a home. An owner\'s number here is likely a personal cell, so check the Do Not Call flags before calling.</p><p><button type="button" class="ctr-btn" data-own="site">I\'m looking at this as a site</button></p>'; return; }
@@ -163,7 +180,8 @@
     const g = await c.ctx.address, m = /^(\d+)[^,]*, ([^,]+), NC (\d{5})/.exec(g || ''), no = (/^\s*(\d+)\s/.exec(c.a.siteadd || '') || [])[1], ok = m && no && +no > 0 && m[1] === no;
     try {
       const d = await api(Object.assign({ pin: c.a.parno, county: c.a.cntyname, owner: c.owner, again: !!redo }, ok ? { address: String(c.a.siteadd).trim(), city: m[2], zip: m[3] } : {}));
-      if (c.ctx.current()) el.innerHTML = people(d, c.owner);
+      const h = await people(d, c);
+      if (c.ctx.current()) el.innerHTML = h;
     } catch (e) { console.error('owner paid', e); if (c.ctx.current()) el.innerHTML = '<p>' + esc(TROUBLE[e.code] || 'Tracerfy did not answer. Click the parcel and try again.') + '</p>'; }
   }
 
