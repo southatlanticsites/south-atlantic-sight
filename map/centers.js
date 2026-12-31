@@ -12,6 +12,7 @@ window.SIGHT_CENTERS = async function (S) {
   const GRAY = '#4B5563', AMBER = '#D97706', GOLD = '#FACC15', SHAPES = 13, NAMES = 14, DASHES = 15;
   const color = r => r.big.length ? AMBER : GRAY;
   const title = r => r.n || r.a;
+  const plain = s => String(s || '').toLowerCase().replace(/[’']/g, '');   // so "lowes" finds "Lowe's"
   const M = () => window.SIGHT.map;
 
   let rows = null, info = null, loading = null;
@@ -20,7 +21,7 @@ window.SIGHT_CENTERS = async function (S) {
     info = r.data[0].body; rows = info.rows;
     rows.forEach(x => {
       x.shapes = x.p.map(q => ({ rings: q[0].map(decode), main: !!q[1], owner: q[2], pin: q[3] }));
-      x.find = [x.n, x.a, x.c, x.o, x.co, x.an].concat(x.x, x.t).join(' | ').toLowerCase().replace(/[’']/g, '');
+      x.find = [x.n, x.a, x.c, x.o, x.co].concat(x.an.split(', '), x.x, x.t).map(plain);
     });
     return rows;
   }).catch(e => { loading = null; throw e; }));
@@ -36,7 +37,7 @@ window.SIGHT_CENTERS = async function (S) {
 
   // ---- filters
   const q = { text: '', min: 0, max: 0, town: '', closed: false, landlord: null };
-  const passes = r => (!q.text || q.text.toLowerCase().replace(/[’']/g, '').split(/\s+/).filter(Boolean).every(w => r.find.includes(w))) &&
+  const passes = r => (!q.text || (w => r.find.some(f => w.every(x => f.includes(x))))(plain(q.text).split(/\s+/))) &&
     (!q.min || r.sf >= q.min) && (!q.max || r.sf <= q.max) && (!q.town || r.c === q.town) && (!q.closed || r.big.length) && (!q.landlord || r.lk === q.landlord);
 
   // ---- drawing
