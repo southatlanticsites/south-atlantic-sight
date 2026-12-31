@@ -1,8 +1,8 @@
 -- One-link map: SAS broker logins and Mike's private list.
 -- Run once in the Supabase SQL Editor (safe to run again). Run AFTER culvers/supabase/schema.sql and parkway-raleigh/supabase/parkway.sql.
 --
--- Brokers (any @southatlanticsites.com login that is not an admin) see the full map, the SAS listings and every
--- team's development territory outline. They do NOT see any client team's pings, notes or site lists.
+-- Brokers (any @southatlanticsites.com login that is not an admin) see the full map. They do NOT see any client
+-- team's pings, notes, site lists or development territory unless they are on that team.
 -- Admins (app_settings.admin_emails, Mike only by default) see everything.
 
 alter table public.profiles add column if not exists is_broker boolean not null default false;
@@ -40,10 +40,8 @@ update public.profiles set is_broker = true
 revoke update on public.profiles from authenticated;
 grant update (full_name, company) on public.profiles to authenticated;
 
--- brokers read the territory outlines only (key ends in /territory), never site lists
+-- brokers used to read every territory outline; since 2026-12-31 only a team's own members do (see territories.sql)
 drop policy if exists team_files_broker on public.team_files;
-create policy team_files_broker on public.team_files for select to authenticated
-  using (public.is_broker() and key like '%/territory');
 
 -- brokers can read teammate names for the territory layer; nothing else changes for them
 -- Mike's private list: a team only he belongs to. Clients and brokers never see it.

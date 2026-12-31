@@ -5,7 +5,7 @@
 (function () {
   const KEY = 'scooters-carolina-cuppa/territory';
   window.SIGHT_LAYERS.unshift({
-    id: 'territory', group: 'Property', name: 'Development territory', type: 'custom', swatch: 'line:#2F6FB5',
+    id: 'territory', group: 'Property', name: 'Development territory: Carolina Cuppa', type: 'custom', swatch: 'line:#2F6FB5',
     note: 'Traced from the territory maps Scooter\'s sent (Sept 2026): blue is Hillsborough and Durham, orange is Pittsboro. The edges follow those drawings, not parcel or road lines, so treat them as close but not survey-exact.'
   });
   window.SIGHT_CONFIG.defaultLayers = ['territory'].concat(window.SIGHT_CONFIG.defaultLayers);

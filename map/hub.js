@@ -19,11 +19,13 @@ window.SIGHT_BEFORE_APP = async function (S) {
   const h = document.querySelector('#brand h1'); if (h) h.textContent = name;
   document.title = (name === 'South Atlantic Sight' ? name : name + ' | South Atlantic Sight');
 
-  // development territory outlines: one layer holding every outline this person is allowed to read
+  // development territory outlines: only for teams this person is on, admins and brokers included (Mike, 2026-12-31)
   let files = [];
   try {
-    const r = await sb.from('team_files').select('key, body').like('key', '%/territory');
-    if (!r.error) files = r.data || [];
+    const onTeam = id => S.members.some(m => m.team_id === id && m.user_id === S.me.id && (!m.expires_at || new Date(m.expires_at) > new Date())) ||
+      S.teams.some(t => t.id === id && t.broker_team && t.owner_id === S.me.id);
+    const r = await sb.from('team_files').select('team_id, key, body').like('key', '%/territory').order('key');
+    if (!r.error) files = (r.data || []).filter(f => onTeam(f.team_id));
   } catch (e) { console.error('territory', e); }
   // usable acres and recorded sales: the files themselves are only sent to brokers and admins, so they are asked for here and not from the page
   if (S.me.is_admin || (S.me.is_broker && !S.me.broker_suspended)) {
@@ -63,29 +65,33 @@ window.SIGHT_BEFORE_APP = async function (S) {
       document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href="parcel-finder/#sold"]'); if (a) { e.preventDefault(); document.querySelector('#tabs [data-tab=sold]').click(); } });
     } catch (e) { console.error('finder tabs', e); }
   }
-  if (!files.length) return;
-
-  window.SIGHT_LAYERS.unshift({
-    id: 'territory', group: 'Property', name: 'Development territory', type: 'custom', swatch: 'line:#2F6FB5',
-    note: 'Territory outlines traced from the maps the franchisee sent. They follow that drawing, not parcel or road lines, so treat them as close but not survey-exact.'
-  });
-  window.SIGHT_CONFIG.defaultLayers = ['territory'].concat(window.SIGHT_CONFIG.defaultLayers);
-  let data = null;
-  window.SIGHT_HANDLERS = Object.assign(window.SIGHT_HANDLERS || {}, {
-    territory: {
+  // one layer per team, named for the team. The first keeps the id 'territory' so saved links still open it.
+  const layers = [], handlers = {};
+  files.forEach((f, i) => {
+    const id = i ? 'territory-' + f.key.replace(/\/territory$/, '').replace(/[^a-z0-9-]/gi, '-') : 'territory';
+    const team = ((S.teams.find(t => t.id === f.team_id) || {}).name || '').replace(/^Scooter'?s - /i, '');
+    layers.push({
+      id: id, group: 'Property', name: 'Development territory' + (team ? ': ' + team : ''), type: 'custom', swatch: 'line:#2F6FB5',
+      note: 'Territory outline traced from the map the franchisee sent. It follows that drawing, not parcel or road lines, so treat it as close but not survey-exact. Only this team sees it.'
+    });
+    let data = null;
+    handlers[id] = {
       show() {
         if (!data) {
           data = new google.maps.Data();
-          data.setStyle(f => {
-            const c = f.getProperty('color') || '#2F6FB5';
+          data.setStyle(x => {
+            const c = x.getProperty('color') || '#2F6FB5';
             return { fillColor: c, fillOpacity: 0.12, strokeColor: c, strokeWeight: 2.5, strokeOpacity: 0.9, clickable: false, zIndex: 1 };
           });
-          files.forEach(f => { try { data.addGeoJson(f.body); } catch (e) { console.error('territory', f.key, e); } });
+          try { data.addGeoJson(f.body); } catch (e) { console.error('territory', f.key, e); }
         }
         data.setMap(window.SIGHT.map);
       },
       hide() { if (data) data.setMap(null); },
       refresh() {}
-    }
+    };
   });
+  window.SIGHT_LAYERS.unshift(...layers);
+  window.SIGHT_CONFIG.defaultLayers = layers.map(l => l.id).concat(window.SIGHT_CONFIG.defaultLayers);
+  window.SIGHT_HANDLERS = Object.assign(window.SIGHT_HANDLERS || {}, handlers);
 };

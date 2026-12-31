@@ -5,7 +5,7 @@
 (function () {
   const KEY = 'scooters-wesley-chandler/territory';
   window.SIGHT_LAYERS.unshift({
-    id: 'territory', group: 'Property', name: 'Development territory', type: 'custom', swatch: 'line:#2F6FB5',
+    id: 'territory', group: 'Property', name: 'Development territory: Wesley Chandler', type: 'custom', swatch: 'line:#2F6FB5',
     note: 'Traced from the Greensboro territory map Scooter\'s sent (10/12/26). The edge follows that drawing, not parcel or road lines, so treat it as close but not survey-exact.'
   });
   window.SIGHT_CONFIG.defaultLayers = ['territory'].concat(window.SIGHT_CONFIG.defaultLayers);
