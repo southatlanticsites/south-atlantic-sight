@@ -34,6 +34,11 @@ window.SIGHT_BEFORE_APP = async function (S) {
   if (window.SIGHT_USABLE_LAYER) window.SIGHT_USABLE_LAYER();
   if (window.SIGHT_VAULT) { try { await window.SIGHT_VAULT(S); } catch (e) { console.error('vault', e); } }
   if (window.SIGHT_SALES_LAYER) window.SIGHT_SALES_LAYER(S);
+  // shopping centers, in review: admins only for now (Mike, 2026-12-30), and only on this map
+  if (S.me.is_admin && window.SIGHT_BROKER_LAYERS) {
+    await new Promise(done => { const s = document.createElement('script'); s.src = 'map/centers.js?v=1'; s.onload = s.onerror = done; document.head.appendChild(s); });
+    if (window.SIGHT_CENTERS) { try { await window.SIGHT_CENTERS(S); } catch (e) { console.error('centers', e); } }
+  }
   // Find and Sold tabs on the main map, for brokers and admins, not on phones (Mike, 2026-12-30). Same code as the parcel-finder page.
   if (window.SIGHT_STAFF && window.SIGHT_BROKER_LAYERS && !document.documentElement.classList.contains('phone')) {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'parcel-finder/finder.css?v=2'; document.head.appendChild(css);

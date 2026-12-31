@@ -172,3 +172,19 @@ body.panel-closed #panel{display:none}
 @media (prefers-reduced-motion:no-preference){
   #tabs button,.chips button,#tools button{transition:background-color .12s,color .12s}
 }
+
+/* shopping centers (map/centers.js) */
+.mk-center{color:#0B1A33;font-size:12px;font-weight:600;max-width:170px;white-space:normal;text-align:center;line-height:1.15;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 5px #fff}
+.ctr-box{margin:6px 0 4px 24px;font-size:12.5px;display:grid;gap:6px}
+.ctr-box input[type=search],.ctr-box input[type=number],.ctr-box select{width:100%;height:auto;min-width:0;margin:0;background:var(--navy2);color:var(--cream);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.ctr-two{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:6px}
+.ctr-box p{margin:0}
+#ctr-n{color:var(--mist)}
+#ctr-list{max-height:300px;overflow:auto;border-top:1px solid var(--line)}
+#ctr-list button{display:flex;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--cream);padding:6px 2px;cursor:pointer}
+#ctr-list button:hover{background:var(--navy2)}
+#ctr-list i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:4px;border:1px solid rgba(255,255,255,.5)}
+#ctr-list small{display:block;color:var(--mist)}
+.ctr-btn{background:var(--gold);color:var(--navy);border:0;border-radius:5px;padding:7px 11px;font-weight:600;cursor:pointer}
+details.ctr{margin:8px 0 0}
+details.ctr summary{cursor:pointer;color:var(--gold2)}
