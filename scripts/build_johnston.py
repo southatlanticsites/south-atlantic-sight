@@ -1,11 +1,10 @@
-"""Build the Johnston County layers from the county GIS downloads.
+"""Build the Johnston County sewer layer from the county GIS downloads.
 
 Usage:  python3 scripts/build_johnston.py <folder with the extracted shapefiles>
 
-Expects Sewer.shp, elementary.shp, middle.shp
-and high.shp somewhere under that folder. Writes to data/joco/.
+Expects Sewer.shp somewhere under that folder. Writes to data/joco/.
 
-The sewer layer are cut into a grid of small files so the
+The sewer layer is cut into a grid of small files so the
 browser only fetches the cells in view. Each line is stored as a Google encoded
 polyline (precision 1e-6) with a short property code.
 """
@@ -102,22 +101,6 @@ def main(root):
             index[key] = len(props); props.append(list(key))
         return index[key]
     grid('sewer', s, scode, 0.04, 1.0, {'fields': ['Type', 'Diameter (in)', 'Material', 'Year installed', 'Pipe ID'], 'props': props})
-
-
-
-    feats = []
-    for lvl, fn in (('Elementary', 'elementary.shp'), ('Middle', 'middle.shp'), ('High', 'high.shp')):
-        z = gpd.read_file(find(root, fn)).set_crs(2264, allow_override=True)
-        z['geometry'] = z.geometry.buffer(0).simplify(10)
-        z = z.to_crs(4326)
-        for _, r in z.iterrows():
-            gj = json.loads(gpd.GeoSeries([r.geometry]).to_json())['features'][0]['geometry']
-            def rnd(c):
-                return [rnd(x) for x in c] if isinstance(c[0], (list, tuple)) else [round(c[0], 5), round(c[1], 5)]
-            gj['coordinates'] = rnd(gj['coordinates'])
-            feats.append({'type': 'Feature', 'properties': {'l': lvl, 'n': r.DIST_NAME.strip()}, 'geometry': gj})
-    json.dump({'type': 'FeatureCollection', 'features': feats}, open(os.path.join(OUT, 'school_zones.geojson'), 'w'), separators=(',', ':'))
-    print('school zones:', len(feats), os.path.getsize(os.path.join(OUT, 'school_zones.geojson')) // 1000, 'KB')
 
 
 if __name__ == '__main__':

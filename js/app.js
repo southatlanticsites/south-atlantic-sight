@@ -749,9 +749,7 @@
     }
   };
 
-  // ------------------------------------------------------------------ Johnston County school attendance zones
-  const SZ_COLORS = ['#BFDBFE', '#FDE68A', '#BBF7D0', '#FBCFE8', '#DDD6FE', '#FED7AA', '#A5F3FC', '#FECACA', '#D9F99D', '#E9D5FF', '#FEF08A', '#C7D2FE'];
-  const sz = { data: null, gj: null, level: 'Elementary', load: null };
+  // ------------------------------------------------------------------ point-in-shape helpers
   function inRing(x, y, ring) {
     let c = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -764,42 +762,6 @@
     const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
     return polys.some(p => inRing(lng, lat, p[0]) && !p.slice(1).some(h => inRing(lng, lat, h)));
   }
-  function szStyle() {
-    const names = sz.gj.features.filter(f => f.properties.l === sz.level).map(f => f.properties.n).sort();
-    sz.data.setStyle(f => {
-      const mine = f.getProperty('l') === sz.level;
-      return { visible: mine, clickable: false, fillColor: SZ_COLORS[names.indexOf(f.getProperty('n')) % SZ_COLORS.length], fillOpacity: 0.32, strokeColor: '#1E3A8A', strokeWeight: 1.6, strokeOpacity: 0.85 };
-    });
-  }
-  H['jc-schoolzones'] = {
-    show() {
-      const row = rowEls['jc-schoolzones'].querySelector('.extra');
-      if (!row.innerHTML) {
-        row.innerHTML = '<div class="sub"><label class="sr" for="sz-level">Show zones for</label><select id="sz-level">' +
-          ['Elementary', 'Middle', 'High'].map(k => '<option>' + k + '</option>').join('') + '</select></div>';
-        row.querySelector('select').addEventListener('change', e => { sz.level = e.target.value; if (sz.data) szStyle(); });
-      }
-      row.hidden = false;
-      if (!sz.data) {
-        sz.data = new google.maps.Data();
-        sz.load = fetch('data/joco/school_zones.geojson').then(r => r.json()).then(gj => { sz.gj = gj; sz.data.addGeoJson(gj); szStyle(); })
-          .catch(() => rowState('jc-schoolzones', 'School zones could not be loaded.', 'warn'));
-      }
-      sz.data.setMap(map);
-    },
-    hide() { if (sz.data) sz.data.setMap(null); rowEls['jc-schoolzones'].querySelector('.extra').hidden = true; },
-    refresh() {},
-    identify(lat, lng) {
-      return [{ local: async () => {
-        await sz.load;
-        const hit = {};
-        (sz.gj ? sz.gj.features : []).forEach(f => { if (inGeom(lng, lat, f.geometry)) hit[f.properties.l] = f.properties.n; });
-        if (!Object.keys(hit).length) return null;
-        return [{ title: 'Assigned schools (Johnston County)', html: '<dl>' + ['Elementary', 'Middle', 'High'].map(l => hit[l] ? '<dt>' + l + '</dt><dd>' + esc(hit[l]) + '</dd>' : '').join('') + '</dl>' +
-          '<p class="fineprint">Johnston County Public Schools attendance zones from the county GIS site. Zones are redrawn when new schools open; confirm with the district.</p>' }];
-      } }];
-    }
-  };
 
   // Ground elevation from North Carolina's statewide LiDAR elevation model (3-foot grid, feet above sea level).
   async function elevationAt(lat, lng) {

@@ -3,7 +3,7 @@
 //   arcgis   - a public ArcGIS MapServer drawn by its own server (one image per view) with click lookup
 //   image    - an ArcGIS ImageServer (aerial photos)
 //   features - a hosted feature layer drawn in the browser
-//   custom   - built in app.js (brands, demographics, school zones)
+//   custom   - built in app.js (brands, demographics)
 //   grid     - local line data cut into grid cells under data/ (scripts/build_johnston.py), drawn as canvas tiles
 (function () {
   const NC1 = 'https://services.nconemap.gov/secure/rest/services/';
@@ -89,8 +89,6 @@
       url: 'https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer', layers: [51], minZoom: 10,
       note: 'USGS National Map structures.',
       identify: [{ layer: 51, title: 'Fire or EMS station', tol: 10, pick: [['name', 'Station'], ['address', 'Address'], ['city', 'City']] }] },
-    { id: 'jc-schoolzones', group: 'Community', name: 'School attendance zones: Johnston County', type: 'custom', swatch: 'line:#1E3A8A', minZoom: 9,
-      note: 'Johnston County Public Schools elementary, middle and high school zones, from the county GIS site. Pick a level below; click any spot in the county for all three assigned schools.' },
     { id: 'planned', group: 'Community', name: 'Planned schools and fire stations', type: 'custom', swatch: 'dot:#F59E0B', hideWhenEmpty: true,
       note: 'New facilities from school board and city capital plans.' },
 
