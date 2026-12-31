@@ -159,6 +159,21 @@ async function trace(req, env, url, token, who) {
     const day = new Date(Date.now() - 864e5).toISOString();
     const used = (await get('team_files?select=key&key=like.sas/trace/*&updated_at=gte.' + day)).length, ready = !!env.TRACERFY_KEY;
     if (b.status) return json({ ready, left: Math.max(0, TRACE_A_DAY - used) }, 200);
+    // Advanced trace (address only, 4 cents a hit, queued): a comparison test, at most 10 addresses a call. Nothing here is saved.
+    if (b.adv || b.advq) {
+      if (!ready) return json({ error: 'nokey' }, 503);
+      const A = { authorization: 'Bearer ' + env.TRACERFY_KEY }, T = 'https://tracerfy.com/v1/api/', call = async (path, o) => { const r = await fetch(T + path, Object.assign({ headers: A, signal: AbortSignal.timeout(25000) }, o)); return { status: r.status, d: await r.json().catch(() => null) }; };
+      if (b.advq) {
+        const id = String(b.advq).replace(/\D/g, ''), q = await call('queues/'), list = Array.isArray(q.d) ? q.d : (q.d && q.d.results) || [], me2 = list.find(x => String(x.id) === id) || null, r = await call('queue/' + id);
+        const rows = (Array.isArray(r.d) ? r.d : (r.d && r.d.results) || []).map(x => { const o = {}; Object.keys(x).forEach(k => { if (x[k] && !/age|dob|birth|relative/i.test(k)) o[k] = clean(x[k], 160); }); return o; });
+        return json({ queue: me2 && { pending: me2.pending, credits: me2.credits_deducted, rows: me2.rows_uploaded }, status: r.status, rows }, 200);
+      }
+      const list = (Array.isArray(b.adv) ? b.adv : []).slice(0, 10).map(x => ({ address: clean(x.address, 120), city: clean(x.city, 60), state: 'NC', zip: clean(x.zip, 5) })).filter(x => x.address && x.city);
+      if (!list.length) return json({ error: 'parcel' }, 400);
+      const f = new FormData(); f.set('json_data', JSON.stringify(list)); f.set('trace_type', 'advanced'); ['address', 'city', 'state', 'zip'].forEach(k => f.set(k + '_column', k));
+      const r = await call('trace/', { method: 'POST', body: f });
+      return json({ status: r.status, id: r.d && r.d.queue_id, wait: r.d && r.d.estimated_wait_seconds, rows: r.d && r.d.rows_uploaded, per: r.d && r.d.credits_per_lead, msg: clean(r.d && (r.d.error || r.d.detail || r.d.message) || (r.status >= 400 ? JSON.stringify(r.d) : ''), 300) }, 200);
+    }
     const pin = clean(b.pin, 40), county = clean(b.county, 30), slug = (county + '/' + pin).toLowerCase().replace(/[^a-z0-9/]+/g, '-');
     if (!pin || !/^[A-Za-z ]{3,}$/.test(county)) return json({ error: 'parcel' }, 400);
     const key = 'sas/trace/' + slug;
